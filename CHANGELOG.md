@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.556.0] - 2027-01-01
+
+- **JetStream 消费者空切片、可选字段省略与 FilterSubject 回退（S193）**：修复 `js_consumer_filter_subjects` 在 `filter_subjects` 为空数组/null 时忽略 `filter_subject` 的问题，并在校验后按 Go `omitempty` 归一化消费者配置：移除空/null 的 `filter_subjects`、`backoff`、`priority_groups`，移除空 `durable_name`/`name`/`description`/`filter_subject`/`deliver_subject`/`deliver_group`/`sample_freq`，移除 null 的 `opt_start_time`/`pause_until` 与 `priority_policy:"none"`。上游 `gatherSubjectFilters` 将非空 `FilterSubject` 追加到 `FilterSubjects`，空数组不再遮蔽字面量过滤器。
+- **验证**：新增 websocket 官方差分 `consumer_empty_filter_slices_match_reference_nats_server`（S193A：`filter_subjects:[]` + `filter_subject:"s193a.a"`，流 a/b/a，初始 pending2，batch2 只拉 seq1/3（修复前 seq1/2），ACK 后 delivered/ack stream_seq3；S193B：`last_per_subject` 同配置创建成功、起点 seq3、初始 delivered/ack 2/2、pending1、拉取/ACK b-a2（修复前 400/10094）；S193C：`null`/空 `backoff`、`priority_groups`、`filter_subjects`、空 `description`/`deliver_group`/`sample_freq`、`priority_policy:"none"`、`opt_start_time:null`、`pause_until:null` 在创建与 INFO 中均省略且过滤交付正确）；1 normalized event 与官方 nats-server v2.15.4 一致；修复前 10 个事件差异，禁用切片归一化仍有 8 个差异；42 项 consumer 回归通过。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.556.0`（4,718,592 字节）；干净全量证据 `artifacts/verification/v0.556.0/native-windows/`。
+- **边界**：仅单机、memory stream、durable pull、ack_policy=explicit 与指定字段；未验证带非空 `deliver_group` 的 push 投递、必填字段空字符串、消费者更新路径、重启/file/账户与服务器 limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.555.0] - 2027-01-01
 
 - **JetStream last_per_subject 在 max_msgs_per_subject=1 时的起始序列（S192）**：修复 `js_select_starting_sequence` 的 `last_per_subject` 分支在 `max_msgs_per_subject=1` 时仍构造 skip list 的问题。上游 `selectStartingSeqNo` 在该配置下视为普通消费者，`sseq=FirstSeq` 且不创建 `o.lss`，因此 filter 首匹配不在 FirstSeq 时初始 delivered/ack_floor 为 FirstSeq-1，无匹配时仍从 FirstSeq 开始。候选读取 stream config 的 `max_msgs_per_subject`（缺省 -1）；为 1 时返回 `first_seq.max(1)`，保持 skip_list 空、skip_resume=0；其他值保留按 filter 各 subject 最后 seq 的 skip-list 路径（有匹配取最小、无匹配回退 last_seq）。

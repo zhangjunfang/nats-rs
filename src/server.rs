@@ -8911,6 +8911,51 @@ fn js_parse_consumer_config_with_limits(
             config.remove(key);
         }
     }
+    // Upstream checkConsumerCfg uses gatherSubjectFilters(FilterSubject,
+    // FilterSubjects), which appends the literal filter after the array. The
+    // fields are mutually exclusive when both are non-empty, but an empty
+    // FilterSubjects array must not hide a literal FilterSubject.
+    //
+    // ConsumerConfig marks BackOff, FilterSubjects and PriorityGroups with
+    // omitempty, so Go never serializes a nil/empty slice. Normalize null and
+    // empty arrays away after validation to keep CONSUMER.INFO projections
+    // identical.
+    for key in ["filter_subjects", "backoff", "priority_groups"] {
+        if config
+            .get(key)
+            .is_some_and(|value| value.is_null() || value.as_array().is_some_and(Vec::is_empty))
+        {
+            config.remove(key);
+        }
+    }
+    // The remaining optional ConsumerConfig strings use omitempty as well.
+    // A null time pointer and the zero priority policy are also omitted by Go
+    // rather than serialized as null or "none".
+    for key in [
+        "durable_name",
+        "name",
+        "description",
+        "filter_subject",
+        "deliver_subject",
+        "deliver_group",
+        "sample_freq",
+    ] {
+        if config
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(str::is_empty)
+        {
+            config.remove(key);
+        }
+    }
+    for key in ["opt_start_time", "pause_until"] {
+        if config.get(key).is_some_and(Value::is_null) {
+            config.remove(key);
+        }
+    }
+    if config.get("priority_policy").and_then(Value::as_str) == Some("none") {
+        config.remove("priority_policy");
+    }
     // Upstream setConsumerConfigDefaults: flow-control ack policy implies
     // flow_control=true and an idle heartbeat of sourceHealthHB (1s) unless
     // the request explicitly asks for pedantic behavior.
@@ -9368,19 +9413,23 @@ struct JsStartingSelection {
 }
 
 fn js_consumer_filter_subjects(config: &Value) -> Vec<String> {
-    if let Some(values) = config.get("filter_subjects").and_then(Value::as_array) {
-        values
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect()
-    } else {
-        config
-            .get("filter_subject")
-            .and_then(Value::as_str)
-            .map(|filter| vec![filter.to_owned()])
-            .unwrap_or_default()
+    let mut filters: Vec<String> = config
+        .get("filter_subjects")
+        .and_then(Value::as_array)
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(filter) = config.get("filter_subject").and_then(Value::as_str)
+        && !filter.is_empty()
+    {
+        filters.push(filter.to_owned());
     }
+    filters
 }
 
 fn js_subject_matches_filters(subject: &str, filters: &[String]) -> bool {

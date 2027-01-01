@@ -39824,6 +39824,334 @@ async fn consumer_last_per_subject_max_msgs_per_subject_matches_reference_nats_s
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s193_consumer_response_view(value: &Value) -> Value {
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "error_code": value["error"]["code"],
+        "error_err_code": value["error"]["err_code"],
+        "error_description": value["error"]["description"],
+        "filter_subject": value["config"]["filter_subject"],
+        "filter_subjects_present": value["config"].get("filter_subjects").is_some(),
+        "filter_subjects": value["config"]["filter_subjects"],
+        "backoff_present": value["config"].get("backoff").is_some(),
+        "backoff": value["config"]["backoff"],
+        "priority_groups_present": value["config"].get("priority_groups").is_some(),
+        "priority_groups": value["config"]["priority_groups"],
+        "description_present": value["config"].get("description").is_some(),
+        "description": value["config"]["description"],
+        "deliver_group_present": value["config"].get("deliver_group").is_some(),
+        "deliver_group": value["config"]["deliver_group"],
+        "sample_freq_present": value["config"].get("sample_freq").is_some(),
+        "sample_freq": value["config"]["sample_freq"],
+        "priority_policy_present": value["config"].get("priority_policy").is_some(),
+        "priority_policy": value["config"]["priority_policy"],
+        "opt_start_time_present": value["config"].get("opt_start_time").is_some(),
+        "opt_start_time": value["config"]["opt_start_time"],
+        "pause_until_present": value["config"].get("pause_until").is_some(),
+        "pause_until": value["config"]["pause_until"],
+        "num_pending": value["num_pending"],
+        "delivered_stream_seq": value["delivered"]["stream_seq"],
+        "ack_floor_stream_seq": value["ack_floor"]["stream_seq"],
+    })
+}
+
+async fn s193_consumer_create(
+    client: &async_nats::Client,
+    stream: &str,
+    name: &str,
+    config: Value,
+) -> Value {
+    let payload = json!({"stream_name": stream, "config": config}).to_string();
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.CREATE.{stream}.{name}"),
+            Bytes::from(payload),
+        )
+        .await
+        .expect("official async-nats S193 consumer create");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    s193_consumer_response_view(&value)
+}
+
+async fn s193_consumer_info(client: &async_nats::Client, stream: &str, consumer: &str) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.INFO.{stream}.{consumer}"),
+            Bytes::new(),
+        )
+        .await
+        .expect("official async-nats S193 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    s193_consumer_response_view(&value)
+}
+
+async fn s193_empty_consumer_slices_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s193-empty-consumer-slices")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S193 client connects");
+    let mut event = serde_json::Map::new();
+
+    // A: an empty filter_subjects array is omitted and FilterSubject remains
+    // the effective filter. Upstream gatherSubjectFilters appends the literal
+    // filter, so delivery must skip the non-matching middle message.
+    event.insert(
+        "a_stream".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S193A",
+            r#"{"name":"S193A","subjects":["s193a.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_pub1".to_owned(),
+        s180_publish_ack(&client, "s193a.a", None, b"a1").await,
+    );
+    event.insert(
+        "a_pub2".to_owned(),
+        s180_publish_ack(&client, "s193a.b", None, b"b1").await,
+    );
+    event.insert(
+        "a_pub3".to_owned(),
+        s180_publish_ack(&client, "s193a.a", None, b"a2").await,
+    );
+    event.insert(
+        "a_consumer".to_owned(),
+        s193_consumer_create(
+            &client,
+            "S193A",
+            "C193A",
+            json!({
+                "durable_name": "C193A",
+                "filter_subject": "s193a.a",
+                "filter_subjects": [],
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "a_info_initial".to_owned(),
+        s193_consumer_info(&client, "S193A", "C193A").await,
+    );
+    event.insert(
+        "a_pulled".to_owned(),
+        json!(s189_pull_and_ack(&client, "S193A", "C193A", 2).await),
+    );
+    event.insert(
+        "a_info_after_ack".to_owned(),
+        s193_consumer_info(&client, "S193A", "C193A").await,
+    );
+
+    // B: last_per_subject must accept the literal filter when filter_subjects
+    // is an empty array, and start at the newest matching sequence.
+    event.insert(
+        "b_stream".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S193B",
+            r#"{"name":"S193B","subjects":["s193b.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "b_pub1".to_owned(),
+        s180_publish_ack(&client, "s193b.a", None, b"b-a1").await,
+    );
+    event.insert(
+        "b_pub2".to_owned(),
+        s180_publish_ack(&client, "s193b.b", None, b"b-b1").await,
+    );
+    event.insert(
+        "b_pub3".to_owned(),
+        s180_publish_ack(&client, "s193b.a", None, b"b-a2").await,
+    );
+    event.insert(
+        "b_consumer".to_owned(),
+        s193_consumer_create(
+            &client,
+            "S193B",
+            "C193B",
+            json!({
+                "durable_name": "C193B",
+                "filter_subject": "s193b.a",
+                "filter_subjects": [],
+                "deliver_policy": "last_per_subject",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "b_info_initial".to_owned(),
+        s193_consumer_info(&client, "S193B", "C193B").await,
+    );
+    event.insert(
+        "b_pulled".to_owned(),
+        json!(s189_pull_and_ack(&client, "S193B", "C193B", 1).await),
+    );
+    event.insert(
+        "b_info_after_ack".to_owned(),
+        s193_consumer_info(&client, "S193B", "C193B").await,
+    );
+
+    // C: null and empty BackOff, FilterSubjects and PriorityGroups are
+    // omitempty in Go. Null FilterSubjects still leaves FilterSubject usable.
+    event.insert(
+        "c_stream".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S193C",
+            r#"{"name":"S193C","subjects":["s193c.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "c_pub1".to_owned(),
+        s180_publish_ack(&client, "s193c.a", None, b"c-a").await,
+    );
+    event.insert(
+        "c_pub2".to_owned(),
+        s180_publish_ack(&client, "s193c.b", None, b"c-b").await,
+    );
+    event.insert(
+        "c_consumer".to_owned(),
+        s193_consumer_create(
+            &client,
+            "S193C",
+            "C193C",
+            json!({
+                "durable_name": "C193C",
+                "filter_subject": "s193c.a",
+                "filter_subjects": null,
+                "backoff": [],
+                "priority_groups": [],
+                "description": "",
+                "deliver_group": "",
+                "sample_freq": "",
+                "priority_policy": "none",
+                "opt_start_time": null,
+                "pause_until": null,
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "c_info_initial".to_owned(),
+        s193_consumer_info(&client, "S193C", "C193C").await,
+    );
+    event.insert(
+        "c_pulled".to_owned(),
+        json!(s189_pull_and_ack(&client, "S193C", "C193C", 1).await),
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_empty_filter_slices_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-empty-consumer-slices-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S193 empty consumer slices server");
+    let candidate_events = s193_empty_consumer_slices_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S193 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S193");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s193_empty_consumer_slices_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S193 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate empty consumer filter slices differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S193 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({

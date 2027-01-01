@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.555.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.556.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.556.0 状态更新：JetStream 消费者空切片、可选字段省略与 FilterSubject 回退（S193）
+
+- **缺口与实现**：上游 `gatherSubjectFilters` 会追加非空 `FilterSubject`；候选 `js_consumer_filter_subjects` 在 `filter_subjects` 键存在（即使空数组/null）时不再查看 `filter_subject`，导致普通消费者匹配全部消息、`last_per_subject` 误报缺少过滤器。`ConsumerConfig` 的 `backoff`、`filter_subjects`、`priority_groups` 与可选字符串/时间指针/零 priority policy 带 `omitempty`，候选此前保留显式空值/null。修复：helper 先收集数组再追加字面量过滤器；校验后移除 null/空切片、空可选字符串、null 时间指针与 `priority_policy:"none"`；其他校验与运行时默认不变。
+- **验证**：新增 websocket 官方差分 `consumer_empty_filter_slices_match_reference_nats_server`（S193）：A `filter_subjects:[]` + `filter_subject:"s193a.a"`，初始 pending2，一次 batch2 只拉取 seq1/3（修复前 seq1/2），ACK 后 delivered/ack stream_seq3；B `last_per_subject` 同配置创建成功、初始 delivered/ack 2/2、pending1、拉取/ACK seq3（修复前 400/10094）；C `null`/空 `backoff`、`priority_groups`、`filter_subjects`、空 `description`/`deliver_group`/`sample_freq`、`priority_policy:"none"`、`opt_start_time:null`、`pause_until:null` 在创建与 INFO 中均省略且过滤交付正确。1 normalized event 与参考 nats-server v2.15.4 一致；修复前 10 个事件差异，禁用切片归一化仍 8 个差异；42 项 consumer 相关 websocket 回归通过。
+- **边界**：仅单机、memory stream、durable pull、`ack_policy=explicit` 与指定字段；未验证带非空 `deliver_group` 的 push 投递、必填空字符串、消费者更新路径、重启/file/账户与服务器 limits/集群复制、typed async-nats 完整 Config 路径；其他 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.556.0`（4,718,592 字节）。
 
 ## v0.555.0 状态更新：JetStream last_per_subject 在 max_msgs_per_subject=1 时的起始序列（S192）
 

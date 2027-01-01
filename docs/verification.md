@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.556.0（JetStream 消费者空切片、可选字段省略与 FilterSubject 回退，S193）
+
+- 新增 websocket 官方差分 `consumer_empty_filter_slices_match_reference_nats_server`：A `filter_subjects:[]` + `filter_subject` 的普通消费者只拉取匹配 seq1/3（修复前 seq1/2）；B `last_per_subject` 同配置创建成功、初始 2/2、pending1、拉取/ACK seq3（修复前 400/10094）；C `null`/空切片、空可选字符串、null 时间、`priority_policy:"none"` 省略投影与过滤交付。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 10 个事件差异，禁用切片归一化 8 个差异；42 项 consumer 相关回归通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.556.0`（4,718,592 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+
 ## v0.555.0（JetStream last_per_subject 在 max_msgs_per_subject=1 时的起始序列，S192）
 
 - 范围：修复 `last_per_subject` 在 `max_msgs_per_subject=1` 时的起始序列，按上游走普通消费者路径（FirstSeq、无 skip list）；mmp≠1 保留 skip-list 路径；新增 mmp=1 首匹配/无匹配与 mmp=2 对照官方差分。
