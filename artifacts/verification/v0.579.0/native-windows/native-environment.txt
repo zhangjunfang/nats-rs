@@ -16,4 +16,4 @@ S216 test: official async-nats differential stream_update_nested_type_error_spel
 S216 sensitivity: before the fix 10 event keys differ (u01-u10); u11_metadata_number and final_info already matched. Rerunning against the v0.578.0 HEAD source reproduces the same 10 differences. Restored source passes S216, all 62 stream_ websocket tests (including S155-S170 and S201-S215) and clippy.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.579.0 size 4766208 bytes
 scenario documents: 216 scenarios / 1080 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53200882235 and tag v0.579.0 run 53200889302 both success; native Windows runner, no WSL/Kiri
