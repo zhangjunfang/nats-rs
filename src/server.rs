@@ -4597,7 +4597,17 @@ fn js_decode_stream_config_request_for_kind(
     }
     match serde_json::from_slice::<Value>(payload) {
         Ok(Value::Null) => Ok(serde_json::json!({})),
-        Ok(Value::Object(map)) => Ok(Value::Object(map)),
+        Ok(Value::Object(map)) => {
+            let mut canonical = serde_json::Map::new();
+            for (key, value) in map {
+                if let Some(field) = js_stream_config_top_field(&key) {
+                    canonical.insert(field.to_owned(), value);
+                } else {
+                    canonical.insert(key, value);
+                }
+            }
+            Ok(Value::Object(canonical))
+        }
         Ok(other) => Err(js_error(
             kind,
             400,
@@ -4639,7 +4649,7 @@ fn js_decode_stream_config_request_for_kind(
     }
 }
 
-fn js_stream_config_top_field_allowed(key: &str) -> bool {
+fn js_stream_config_top_field(key: &str) -> Option<&'static str> {
     const TOP: [&str; 39] = [
         "name",
         "description",
@@ -4681,7 +4691,28 @@ fn js_stream_config_top_field_allowed(key: &str) -> bool {
         "metadata",
         "pedantic",
     ];
-    TOP.iter().any(|allowed| key.eq_ignore_ascii_case(allowed))
+    TOP.iter()
+        .copied()
+        .find(|allowed| key.eq_ignore_ascii_case(allowed))
+}
+
+fn js_stream_config_top_field_allowed(key: &str) -> bool {
+    js_stream_config_top_field(key).is_some()
+}
+
+fn js_stream_config_field_display(
+    raw_request: Option<&JsOrderedJsonObject>,
+    field: &str,
+) -> String {
+    raw_request
+        .and_then(|ordered| {
+            ordered
+                .0
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(field))
+                .map(|(key, _)| key.clone())
+        })
+        .unwrap_or_else(|| field.to_owned())
 }
 
 fn js_stream_create_unknown_field(payload: &[u8]) -> Option<String> {
@@ -5117,6 +5148,7 @@ fn js_validate_stream_create_config_fields(
             .and_then(|ordered| js_ordered_raw_value(&ordered.0, field))
             .map(str::to_owned)
     };
+    let subjects_display = js_stream_config_field_display(raw_request, "subjects");
     if let Some(subjects) = config.get("subjects") {
         if !subjects.is_null() {
             let Value::Array(items) = subjects else {
@@ -5125,7 +5157,7 @@ fn js_validate_stream_create_config_fields(
                     400,
                     10025,
                     &format!(
-                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.subjects of type []string",
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.{subjects_display} of type []string",
                         js_json_go_kind(subjects)
                     ),
                 ));
@@ -5139,7 +5171,7 @@ fn js_validate_stream_create_config_fields(
                     400,
                     10025,
                     &format!(
-                        "invalid JSON: json: cannot unmarshal {} into StreamConfigRequest.subjects.{index} of type string",
+                        "invalid JSON: json: cannot unmarshal {} into StreamConfigRequest.{subjects_display}.{index} of type string",
                         js_json_go_kind(item)
                     ),
                 ));
@@ -5312,12 +5344,13 @@ fn js_validate_stream_create_config_fields(
         } else {
             json_kind.to_owned()
         };
+        let display_field = js_stream_config_field_display(raw_request, field);
         return Err(js_error(
             kind,
             400,
             10025,
             &format!(
-                "invalid JSON: json: cannot unmarshal {what} into Go struct field StreamConfigRequest.{field} of type {go_type}"
+                "invalid JSON: json: cannot unmarshal {what} into Go struct field StreamConfigRequest.{display_field} of type {go_type}"
             ),
         ));
     }
@@ -14269,14 +14302,16 @@ fn handle_js_api(
         } else {
             update.retain(|key, _| js_stream_config_top_field_allowed(key));
         }
+        let raw_request = serde_json::from_slice::<JsOrderedJsonObject>(payload).ok();
         if let Some(value) = update.get("name") {
             if !matches!(value, Value::Null | Value::String(_)) {
+                let display = js_stream_config_field_display(raw_request.as_ref(), "name");
                 return Some(js_error(
                     kind,
                     400,
                     10025,
                     &format!(
-                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.name of type string",
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.{display} of type string",
                         js_json_go_kind(value)
                     ),
                 ));
@@ -14284,18 +14319,18 @@ fn handle_js_api(
         }
         if let Some(pedantic) = update.get("pedantic") {
             if !matches!(pedantic, Value::Null | Value::Bool(_)) {
+                let display = js_stream_config_field_display(raw_request.as_ref(), "pedantic");
                 return Some(js_error(
                     kind,
                     400,
                     10025,
                     &format!(
-                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.pedantic of type bool",
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.{display} of type bool",
                         js_json_go_kind(pedantic)
                     ),
                 ));
             }
         }
-        let raw_request = serde_json::from_slice::<JsOrderedJsonObject>(payload).ok();
         if let Err(error) =
             js_validate_stream_create_config_fields(kind, &mut update, raw_request.as_ref())
         {

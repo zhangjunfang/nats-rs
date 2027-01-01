@@ -44804,6 +44804,202 @@ async fn stream_update_request_decode_types_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s213_update_mixed_case_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s213-stream-update-case")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S213 client connects");
+    let mut event = serde_json::Map::new();
+    event.insert(
+        "create".to_owned(),
+        s212_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S213A",
+            r#"{"name":"S213A","subjects":["s213a.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    let name_255 = "A".repeat(255);
+    let name_256 = "A".repeat(256);
+    let probes = [
+        (
+            "u01_mixed_case_valid",
+            r#"{"Name":"S213A","Subjects":["s213a.>"],"Storage":"memory","Max_Msgs":5,"Max_Consumers":3}"#.to_owned(),
+        ),
+        (
+            "u02_mixed_case_unknown",
+            r#"{"Name":"S213A","Subjects":["s213a.>"],"Storage":"memory","Unknown_Field":1}"#.to_owned(),
+        ),
+        (
+            "u03_upper_name_number",
+            r#"{"Name":7,"Subjects":["s213a.>"],"Storage":"memory"}"#.to_owned(),
+        ),
+        (
+            "u04_upper_pedantic_string",
+            r#"{"Name":"S213A","Subjects":["s213a.>"],"Storage":"memory","Pedantic":"yes"}"#.to_owned(),
+        ),
+        (
+            "u05_upper_subjects_string",
+            r#"{"Name":"S213A","Subjects":"s213a.>","Storage":"memory"}"#.to_owned(),
+        ),
+        (
+            "u06_upper_retention_bogus",
+            r#"{"Name":"S213A","Subjects":["s213a.>"],"Storage":"memory","Retention":"bogus"}"#.to_owned(),
+        ),
+        (
+            "u07_upper_storage_bogus",
+            r#"{"Name":"S213A","Subjects":["s213a.>"],"Storage":"bogus"}"#.to_owned(),
+        ),
+        (
+            "u08_upper_max_msgs_string",
+            r#"{"Name":"S213A","Subjects":["s213a.>"],"Storage":"memory","Max_Msgs":"1"}"#.to_owned(),
+        ),
+        (
+            "u09_name_256",
+            format!(
+                r#"{{"Name":"{name_256}","Subjects":["s213a.>"],"Storage":"memory"}}"#
+            ),
+        ),
+        (
+            "u10_name_255",
+            format!(
+                r#"{{"Name":"{name_255}","Subjects":["s213a.>"],"Storage":"memory"}}"#
+            ),
+        ),
+        (
+            "u11_name_separator",
+            r#"{"Name":"bad/name","Subjects":["s213a.>"],"Storage":"memory"}"#.to_owned(),
+        ),
+        (
+            "u12_mixed_pedantic_valid",
+            r#"{"Name":"S213A","Subjects":["s213a.>"],"Storage":"memory","Pedantic":true,"Max_Msgs":10}"#.to_owned(),
+        ),
+    ];
+    for (key, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s212_stream_update(&client, "S213A", &payload).await,
+        );
+    }
+    event.insert(
+        "final_info".to_owned(),
+        s212_stream_info(&client, "S213A").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_update_case_insensitive_fields_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-update-case-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S213 stream update case server");
+    let candidate_events = s213_update_mixed_case_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S213 event count");
+    assert!(
+        candidate_events[0]["create"]["error_code"].is_null(),
+        "candidate S213A create should succeed: {}",
+        candidate_events[0]["create"]
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S213");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s213_update_mixed_case_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        assert!(
+            reference_events[0]["create"]["error_code"].is_null(),
+            "reference S213A create should succeed: {}",
+            reference_events[0]["create"]
+        );
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S213 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.UPDATE case-insensitive fields differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S213 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({
