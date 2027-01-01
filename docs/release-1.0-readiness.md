@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.563.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.564.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.564.0 状态更新：JetStream STREAM.UPDATE 省略 subjects/sources 与默认 subjects（S201）
+
+- **缺口与实现**：STREAM.UPDATE 将请求解码为完整 `StreamConfigRequest`，未提供的 subjects/sources 是零值；候选以旧配置为底合并，会保留旧 subjects/sources。修复：UPDATE 检测请求键是否包含 subjects/sources，省略时删除旧值；合并后移除 null/空数组；最终 subjects 为空且无 mirror/sources 时设置 `subjects=[name]`，存在 sources 时保持 subjects 省略。其他字段的合并语义未改。
+- **验证**：新增 websocket 官方差分 `stream_update_omitted_subjects_and_sources_match_reference_nats_server`（S201）：A 省略 subjects → `[S201A]`；B 省略 sources → sources 移除且 subjects `[S201B]`；C 显式 `subjects:[]` → `[S201C]`；D sources 存在且省略 subjects → sources 保留、subjects 省略。1 normalized event 与参考 nats-server v2.15.4 一致；修复前 6 个差异（A/B/D 的 UPDATE 与 INFO），禁用省略移除重现同样 6 个差异；3 项 STREAM.UPDATE、3 项 mirror/source 回归与 S198 通过。
+- **边界**：仅单机、单账户 `$G`、memory stream、无消息交付、官方 raw STREAM.UPDATE/INFO；只覆盖 subjects/sources 的省略/null/空数组与默认 subjects 交互。STREAM.UPDATE 对其他字段仍采用候选字段合并，未实现完整配置替换；运行期 mirror/source、年 0/负年份、偏移秒、超纳秒、重启/file/limits/集群复制、typed async-nats 完整 StreamConfig 路径未验证；其他 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.564.0`（4,726,784 字节）。
 
 ## v0.563.0 状态更新：JetStream STREAM.UPDATE mirror 不可变与提升默认 subjects（S200）
 

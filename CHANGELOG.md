@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.564.0] - 2027-01-01
+
+- **JetStream STREAM.UPDATE 省略 subjects/sources 与默认 subjects（S201）**：STREAM.UPDATE 将请求解码为完整 `StreamConfigRequest`，未提供的 subjects/sources 是零值；候选以旧配置为底合并会保留旧值。修复：UPDATE 检测请求键是否包含 subjects/sources，省略时删除旧值；合并后移除 null/空数组；最终 subjects 为空且无 mirror/sources 时设置 `subjects=[name]`，存在 sources 时保持 subjects 省略。其他字段的合并语义未改。
+- **验证**：新增 websocket 官方差分 `stream_update_omitted_subjects_and_sources_match_reference_nats_server`（A 省略 subjects → [S201A]；B 省略 sources → 移除 sources 且 subjects [S201B]；C 空数组 → [S201C]；D sources 存在且省略 subjects → subjects 省略；UPDATE+INFO）；1 normalized event 与官方 nats-server v2.15.4 一致；修复前 6 个差异，禁用省略移除重现同样 6 个差异；3 项 UPDATE、3 项 mirror 回归与 S198 通过。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.564.0`（4,726,784 字节）；干净全量证据 `artifacts/verification/v0.564.0/native-windows/`。
+- **边界**：仅单机 memory stream、无消息交付、subjects/sources 字段；STREAM.UPDATE 其他字段完整替换仍未实现；未覆盖运行期 mirror/source、年 0/负年份、偏移秒、超纳秒、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.563.0] - 2027-01-01
 
 - **JetStream STREAM.UPDATE mirror 不可变与提升默认 subjects（S200）**：上游 `configUpdateCheckLocked` 禁止修改/新增非空 mirror（400/10055），允许 nil mirror 移除提升；候选 UPDATE 无该检查，字段合并会保留省略的旧 mirror，移除后也未设置普通流默认 subjects。修复：UPDATE 捕获旧 mirror，省略 mirror 时删除旧键，`null` 也移除；合并后调用 `js_normalize_stream_source_times`，若新 mirror 非空且与旧值不等返回 400/10055；移除 mirror 后若无 sources 且 subjects 为空则设置 `subjects=[name]`。sources 更新与运行期逻辑未改。

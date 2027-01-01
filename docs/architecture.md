@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.563.0）
+# 架构与并发模型（v0.564.0）
 
 > 上一补丁为 v0.483.1（S120/S110 测试稳定性）：S120 消息发布间隔 100ms 确保 Windows 时间戳递增；S110 等待 JetStream publish ack 后再删除消息。仅测试稳定性，生产代码与计数不变。
 > 当前补丁为 v0.500.1（CI 测试稳定性）：参考差分测试 `connect_with_timeout` 由 8s 扩大到 30s，避免文件存储重启在负载较高的 Windows runner 上就绪超时（v0.500.0 main run 52679104649 的 S223 失败）；生产代码与计数不变。
@@ -7,7 +7,7 @@
 > 上一补丁为 v0.505.2（S133/rate-limit 测试稳定性）：在 v0.505.1 基础上扩大 `rate_limit_reserved_message_is_persisted_for_restart` 的首次交付等待 8s→30s、持久化轮询 10s→30s；生产代码、事件内容与计数不变。
 > 上一补丁为 v0.505.1（S133 测试稳定性）：在记录 S133 `final_pbo` 前有限轮询 CONSUMER.INFO（10s、20ms）直到 `ack_floor_consumer_seq=5`、`num_ack_pending=0` 等最终状态，消除官方 reference ACK 处理与快照竞态；生产代码、事件内容与计数不变。
 > 当前补丁为 v0.517.1（S66 测试稳定性）：S66 `connz_sort_subscriptions_detail_and_filters` 场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，避免 UNSUB 与 close 竞态导致 closed 记录 subscriptions 0/3 差异；生产代码、事件内容与计数不变。
-> 当前增量为 v0.563.0（S200）：修复 STREAM.UPDATE 的 mirror 不可变与移除提升语义。更新块捕获旧 mirror，request 省略 mirror 时删除旧键，null 也移除；合并后规范化 mirror/sources 时间，若新 mirror 非空且与旧值不等返回 400/10055（包括普通流新增）；移除 mirror 后若无 sources 且 subjects 为空则设置 subjects=[name]。S200 覆盖改名称/改时间/新增拒绝、完全相同与等价时间允许、省略/null 提升并默认 subjects；修复前 10 个差异，仅加 mirror 检查后剩 D/E INFO 的 subjects 差异，禁用默认 subjects 分支重现该 2 个差异；S198/S199/3 项 mirror 回归通过。该增量是 STREAM.UPDATE mirror 语义局部，STREAM.UPDATE 对其他字段的完整替换语义仍未实现，不代表 1.0。
+> 当前增量为 v0.564.0（S201）：修复 STREAM.UPDATE 省略 subjects/sources 时保留旧值的问题。更新请求键缺失时从待更新配置删除旧 subjects/sources，合并后移除 null/空数组；规范化并完成 mirror 不可变检查后，subjects 为空且无 mirror/sources 时设置 [name]，存在 sources 时保持 subjects 省略。S201A 省略 subjects、B 省略 sources、C 空数组、D sources 存在且省略 subjects；修复前 6 个差异，禁用省略移除重现同样 6 个差异；3 项 UPDATE、3 项 mirror 回归与 S198 通过。STREAM.UPDATE 其他字段的完整替换语义仍未实现，不代表 1.0。
 > 当前增量为 v0.554.0（S191）：修复 legacy ephemeral consumer 自动命名与配置投影。无 subject 名、无 durable、无 config.name 的 `$JS.API.CONSUMER.CREATE.<stream>` 现在由 `js_create_consumer_name()` 生成 8 字符 base62（随机 22 字符 NUID 形状输入→SHA-256 前 8 字节→base62），碰撞时循环重试；不再使用 `ephemeral_{counter}`。上游 `newConsumer` 在命名前复制 `o.cfg=*config`，所以顶层 `name` 是生成名而 `config.name` 为空并 omitempty 省略；候选识别 `api_legacy_ephemeral && api_consumer_name.is_none()` 且 config.name 为空/缺失的自动命名路径，并移除 `config.name`。显式名称、durable 与新式路由不变。
 > 当前增量为 v0.553.0（S190）：修复 JetStream `deliver_policy=by_start_time` 的 filter 起始序列前推。先按 `GetSeqFromTime` 找到时间起点；对每个 filter 取全流最早匹配 seq，仅当 `first >= sseq && first < nseq` 时更新 `nseq`（初值 LastSeq），最终仅 `nseq > sseq && nseq < LastSeq` 时令 `sseq=nseq`。首匹配恰为 LastSeq、最早匹配早于 sseq、无匹配或 start 晚于全部消息均不前推；多 filter 取合格最小值。其余 deliver policy 分支不变；CONSUMER.INFO 从该起点投影。
 > 当前增量为 v0.552.0（S189）：修复 JetStream `deliver_policy=last` 在带 filter 且当前无匹配消息时的起始序列。`js_select_starting_sequence` 的 `last` 分支当匹配消息为空不再使用 `last_seq`，改为 `first_seq.max(1)`（空流为 1），对齐上游 `selectStartingSeqNo` 中 `sseq=0` 随后钳制到 `FirstSeq` 的规则；`new`、`last_per_subject`、by_start 分支不变。新增官方差分覆盖 last（有/无匹配）、new、last_per_subject 的 CONSUMER.INFO 与拉取/ACK；其余边界见 S189 文档。

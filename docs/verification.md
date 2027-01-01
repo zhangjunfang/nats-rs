@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.564.0（JetStream STREAM.UPDATE 省略 subjects/sources 与默认 subjects，S201）
+
+- 新增 websocket 官方差分 `stream_update_omitted_subjects_and_sources_match_reference_nats_server`：A 省略 subjects、B 省略 sources、C 空 subjects、D sources 存在且省略 subjects；UPDATE/INFO 的 subjects 与 sources 应与完整替换和默认 subjects 规则一致。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 6 个差异，禁用省略移除重现同样 6 个差异；3 项 UPDATE、3 项 mirror 回归与 S198 通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.564.0`（4,726,784 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+
 ## v0.563.0（JetStream STREAM.UPDATE mirror 不可变与提升默认 subjects，S200）
 
 - 新增 websocket 官方差分 `stream_update_mirror_immutability_matches_reference_nats_server`：A/B/F 的 mirror 修改或新增返回 400/10055 并保持旧配置；C 完全相同成功；D/E 省略或 null mirror 成功提升并默认 subjects=[name]；G 等价时间表示经规范化后允许。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 10 个事件差异，仅加 mirror 检查后 D/E INFO subjects 仍差，禁用默认 subjects 重现该 2 差异；S198/S199 与 3 项 mirror/source 回归通过。

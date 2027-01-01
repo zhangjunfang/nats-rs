@@ -14063,9 +14063,17 @@ fn handle_js_api(
             .filter(|value| !value.is_null())
             .cloned();
         let update_has_mirror = update.contains_key("mirror");
+        let update_has_subjects_key = update.contains_key("subjects");
+        let update_has_sources_key = update.contains_key("sources");
         let mut config = stream.config.as_object().cloned().unwrap_or_default();
         if !update_has_mirror {
             config.remove("mirror");
+        }
+        if !update_has_subjects_key {
+            config.remove("subjects");
+        }
+        if !update_has_sources_key {
+            config.remove("sources");
         }
         for (key, value) in update {
             if key != "name" {
@@ -14074,6 +14082,18 @@ fn handle_js_api(
         }
         if config.get("mirror").is_some_and(Value::is_null) {
             config.remove("mirror");
+        }
+        if config
+            .get("subjects")
+            .is_some_and(|value| value.is_null() || value.as_array().is_some_and(Vec::is_empty))
+        {
+            config.remove("subjects");
+        }
+        if config
+            .get("sources")
+            .is_some_and(|value| value.is_null() || value.as_array().is_some_and(Vec::is_empty))
+        {
+            config.remove("sources");
         }
         js_normalize_stream_source_times(&mut config);
         let new_mirror = config.get("mirror").cloned();
@@ -14085,16 +14105,20 @@ fn handle_js_api(
                 "stream mirror configuration can not be updated",
             ));
         }
-        let update_has_sources = config
+        let has_sources = config
             .get("sources")
             .and_then(Value::as_array)
             .is_some_and(|sources| !sources.is_empty());
-        let update_has_subjects = config
+        let has_subjects = config
             .get("subjects")
             .and_then(Value::as_array)
             .is_some_and(|subjects| !subjects.is_empty());
-        if !update_has_subjects && config.get("mirror").is_none() && !update_has_sources {
-            config.insert("subjects".into(), serde_json::json!([name]));
+        if !has_subjects {
+            if config.get("mirror").is_none() && !has_sources {
+                config.insert("subjects".into(), serde_json::json!([name]));
+            } else {
+                config.remove("subjects");
+            }
         }
         if config
             .get("storage")
