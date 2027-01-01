@@ -117,6 +117,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.567.0。
 - **覆盖**：S204A 省略 description/metadata/no_ack/subject_transform/republish/placement/discard_new_per_subject/allow_atomic/allow_batched/subject_delete_marker_ttl；UPDATE 响应与 INFO；metadata 版本/API level 键。
 - **未覆盖**：见上方边界；尤其不宣称 placement 错误、非法 transform/republish、metadata 类型错误、marker 运行期、pedantic 更新与 STREAM.UPDATE 其余字段已完成完整替换。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.567.0 原生 Windows `main` run 53125782529、标签 `v0.567.0` run 53125789717 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：STREAM.UPDATE 省略的可选与容器配置字段已按上游规则清除，metadata 重新写入版本/API level 键；修复前 2 个差异，回退到 v0.566.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。

@@ -7,6 +7,7 @@
 
 - 新增 websocket 官方差分 `stream_update_omitted_optional_fields_match_reference_nats_server`：S204A 创建时携带 description、自定义 metadata、no_ack、subject_transform、republish、placement、discard_new_per_subject、allow_atomic、allow_batched、subject_delete_marker_ttl=2s；UPDATE 省略上述字段（显式 allow_msg_ttl=true、discard=new、max_msgs=10、max_msgs_per_subject=1）→ UPDATE 响应与 INFO 中旧字段清除，metadata 仅保留 `_nats.req.level`=1、`_nats.ver`、`_nats.level`。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 2 个差异，用 v0.566.0 源码重跑重现同样 2 个差异；6 项 stream_update、3 项 mirror/source、S198、jetstream 20 项与 clippy 通过。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.567.0`（4,735,488 字节）；证据目录含 all-rust-tests（613 passed）、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53125782529、标签 `v0.567.0` run 53125789717 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 
 ## v0.566.0（JetStream STREAM.UPDATE 省略基础配置默认值与显式零限制，S203）
 
