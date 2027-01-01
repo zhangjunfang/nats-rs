@@ -3,6 +3,13 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.572.1（S115 暂停恢复测试稳定性，无生产代码变更）
+
+- **原因**：v0.572.0 标签 CI run 53155909368 在 S115 差分失败（参考端 `pull_later` 408、`push_later` 空，候选已交付）；同提交 main CI run 53155901656 成功。参考端暂停定时器回调在墙钟 pause 截止前触发时不会重设定时器，导致无新信号时长期停顿。
+- **补丁**：S115 测试在 150ms 暂停抑制断言后轮询 P1/C1 的 CONSUMER.INFO 直到 paused 非 true，再向两个 filter 各发布 wake 消息触发交付；保留暂停抑制与到期后交付 pull-one/push-one 的断言。无生产代码、协议事件或计数变更。
+- **验证**：定向连续 3 次通过（约 10.7s/次）；全量 Rust **618 passed / 0 failed**；参考差分 **452 passed / 1098 normalized events**；209 场景 / 1045 图。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.572.1`（4,747,776 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+
 ## v0.572.0（JetStream STREAM.UPDATE pedantic 模式，S209）
 
 - 新增 websocket 官方差分 `stream_update_pedantic_mode_matches_reference_nats_server`：S209A 九个 pedantic UPDATE 探针 → u1 合法 max_msgs=10 成功且响应 config 无 pedantic；u2-u6 五个限制 -2 返回 400/10157 对应原文案；u7 max_age=60s 省略 duplicate_window 返回 400/10157；u8 republish 空源与 u9 implicit republish 返回 400/10157；最终 INFO 为 u1 后的合法配置。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 10 个差异，用 v0.571.0 源码重跑重现同样 10 个差异；11 项 stream_update、3 项 mirror/source、S198、jetstream 20 项、S166/S167/S168 创建回归与 clippy 通过。

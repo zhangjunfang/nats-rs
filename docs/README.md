@@ -257,7 +257,7 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 
 ## 当前版本
 
-- Rust 包/标签：`v0.572.0`
+- Rust 包/标签：`v0.572.1`
 - 行为目标：`nats-server v2.15.4`
 - 上游提交：`0045630c9d65e23d6173642b071d4c5d78d0de87`
 - INFO 中 `version` 字段：`2.15.4`，表示该协议兼容目标；Rust 产物版本由 `nats-rs --version` 报告。
@@ -335,6 +335,8 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 - 托管CI核验：v0.569.0 原生 Windows `main` run 53135666475、标签 `v0.569.0` run 53135672968 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.570.0 原生 Windows `main` run 53142350162、标签 `v0.570.0` run 53142357294 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.571.0 原生 Windows `main` run 53149350516、标签 `v0.571.0` run 53149357117 均成功（无 WSL/Kiri）。
+- 当前补丁 v0.572.1（S115 测试稳定性，无生产代码变更）：v0.572.0 标签 CI run 53155909368 在既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server` 失败——参考端暂停到期后 60s 内未恢复交付（`pull_later` 408、`push_later` 为空），而候选已恢复交付；同提交 main CI run 53155901656 成功。S115 测试在 150ms 暂停抑制断言后轮询 P1/C1 的 `CONSUMER.INFO` 直到 `paused` 非 true，再向 `s115.in.push`/`s115.in.pull` 各发布一条 wake 消息触发交付循环；保留暂停期间不交付与到期后交付 pull-one/push-one 的断言。定向连续 3 次通过（每次约 10.7s）；生产代码、协议语义、事件内容与计数（618 passed / 452-1098、209 场景-1045 图）不变。
+
 - 当前增量 v0.572.0（S209）：修复 STREAM.UPDATE 忽略 pedantic 标志并在配置中保存该字段的问题。UPDATE 解析顶层 `pedantic` 为 `update_pedantic`，合并时跳过 `pedantic`；pedantic 下五个限制（max_msgs/max_msgs_per_subject/max_bytes/max_msg_size/max_consumers）<-1 返回 400/10157 原文案；缺省 `duplicate_window` 且无 mirror/sources、max_age 在 (0,2m) 时返回 400/10157；对象校验传入 `update_pedantic`，republish 空源与 implicit republish pedantic 分支生效。S209A 九个 pedantic 探针（合法 max_msgs=10、五个越界限制、默认 duplicate、两个 republish pedantic）；修复前 10 个事件差异（u1-u9 UPDATE 与最终 INFO），回退 v0.571.0 源码重现同样 10 个差异；1 normalized event 与官方一致；11 项 STREAM.UPDATE、3 项 mirror/source、S198、jetstream 20 项与 S166/S167/S168 创建回归、clippy 通过；其余 pedantic 边界见 [S209 场景](scenarios/S209-jetstream-stream-update-pedantic.md)。
 
 - 当前增量 v0.571.0（S208）：修复 STREAM.UPDATE 缺少 placement/subject_transform/republish 校验与规范化的问题。新增 `js_validate_stream_object_fields`（从创建路径复制现有逻辑，创建路径不变），UPDATE 在 S203/S204 默认化与 S207 副本校验后、`duplicate_window` 默认化前调用；校验 transform 非法源（400/10155）、映射错误（400/10156）、republish 目标循环（500/10052）、republish 映射非法（500/10052）、placement preferred 非空（500/10052），清理空 placement 字段/对象并归一化 republish src/dest。S208A 七个 UPDATE 探针（p1 preferred、p2 空 placement、p7 合法 tags、p3 transform 非法源、p4 非法目标、p5 republish 循环、p6 republish 非法映射）；修复前 7 个事件差异（p1-p6 的 UPDATE 与最终 INFO），p7 匹配；回退 v0.570.0 源码重现同样 7 个差异；1 normalized event 与官方一致；10 项 STREAM.UPDATE、3 项 mirror/source、S198、jetstream 20 项与 S166/S167/S168 创建校验回归、clippy 通过；UPDATE pedantic 语义未实现，其余边界见 [S208 场景](scenarios/S208-jetstream-stream-update-object-validation.md)。

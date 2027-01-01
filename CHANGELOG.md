@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.572.1] - 2027-01-01
+
+- **测试稳定性补丁：S115 暂停恢复的 wake 信号（无生产代码变更）**：v0.572.0 标签 CI run 53155909368 在既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server` 失败——参考端暂停到期后 60s 内未恢复交付，`pull_later` 为 408、`push_later` 为空，而候选已恢复交付；同提交 main CI run 53155901656 成功。参考端 `updatePauseState` 的一次性定时器若在墙钟截止前触发，`loopAndGatherMsgs` 仍判定 paused 且不再重设定时器，直到外部新信号。修复测试：在 150ms 暂停抑制断言后轮询 P1/C1 的 `CONSUMER.INFO` 直到 `paused` 非 true，再向 `s115.in.push`/`s115.in.pull` 各发布一条 wake 消息触发交付循环；保留暂停期间不交付与到期后交付 pull-one/push-one 的断言。生产代码、协议语义、事件内容与计数不变。
+- **计数与构建**：定向连续 3 次通过（约 10.7s/次）；Rust **618 passed / 0 failed**；参考差分 **452 passed / 0 failed，1098 normalized events**；209 场景 / 1045 图；release 二进制 `nats-rs 0.572.1`（4,747,776 字节）；证据 `artifacts/verification/v0.572.1/native-windows/`。
+- **边界**：本版本仅调整测试等待与 wake 信号，不改变 S209 的 pedantic 语义边界或任何 JetStream/P0/Connz/TLS/JWT/operator 缺口；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+
 ## [0.572.0] - 2027-01-01
 
 - **JetStream STREAM.UPDATE pedantic 模式（S209）**：上游 StreamConfigRequest 将顶层 pedantic 与 StreamConfig 分离，以 ncfg.Pedantic 调用 checkStreamCfg；pedantic 下五个限制 <-1 → 400/10157 原文案、缺省 duplicate_window 且 max_age 在 (0,2m) 且无 mirror/sources → 400/10157、republish 空源/implicit republish → 400/10157；候选更新路径此前忽略该标志并把它合并进 config。修复：UPDATE 解析 update_pedantic、合并跳过 pedantic；按上游顺序检查五个限制；在 duplicate_window 默认分支加入 pedantic max_age 检查；对象校验传入 update_pedantic。非 pedantic 路径未改。

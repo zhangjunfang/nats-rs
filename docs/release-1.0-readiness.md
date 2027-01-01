@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.572.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.572.1`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.572.1 状态更新：S115 暂停恢复测试稳定性（无生产变更）
+
+- **补丁原因**：v0.572.0 标签 CI run 53155909368 在既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server` 失败：参考端暂停到期后 60s 内未恢复交付，`pull_later` 为 408、`push_later` 为空，而候选已恢复交付；同一提交 main CI run 53155901656 成功。参考端 `updatePauseState` 的一次性定时器若在墙钟截止前触发，`loopAndGatherMsgs` 仍判定 paused 且不再重设定时器，直到外部新信号。
+- **补丁内容**：S115 测试在 150ms 暂停抑制断言后轮询 P1/C1 的 `CONSUMER.INFO` 直到 `paused` 非 true，再向 `s115.in.push`/`s115.in.pull` 各发布一条 wake 消息触发交付循环；保留“暂停期间不交付、到期后 push 与 pull 均恢复交付 pull-one/push-one”的断言；生产代码、协议语义、事件内容与计数不变。
+- **验证**：定向连续 3 次通过（每次约 10.7s）；全量仍为 Rust **618 passed / 0 failed**、参考差分 **452 passed / 0 failed，1098 normalized events**、**209 场景 / 1045 图**。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.572.1`（4,747,776 字节）。
 
 ## v0.572.0 状态更新：JetStream STREAM.UPDATE pedantic 模式（S209）
 

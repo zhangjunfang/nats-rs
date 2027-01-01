@@ -17864,6 +17864,25 @@ fn s115_message_summary(message: &async_nats::Message) -> Value {
     })
 }
 
+async fn s115_wait_unpaused(client: &async_nats::Client, name: &str) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let response = client
+            .request(format!("$JS.API.CONSUMER.INFO.S115.{name}"), Bytes::new())
+            .await
+            .expect("official async-nats S115 consumer info");
+        let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+        if value.get("paused").and_then(Value::as_bool) != Some(true) {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "S115 consumer {name} remained paused for 30s"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 async fn s115_pause_delivery_scenario(tcp_port: u16, monitor_port: u16) -> Vec<Value> {
     let _ = monitor_port;
     let client = async_nats::ConnectOptions::new()
@@ -17957,6 +17976,25 @@ async fn s115_pause_delivery_scenario(tcp_port: u16, monitor_port: u16) -> Vec<V
     let pull_early = tokio::time::timeout(Duration::from_millis(150), pull_sub.next())
         .await
         .is_ok_and(|message| message.is_some());
+    // The reference nats-server can miss its one-shot unpause wake when its
+    // timer callback runs slightly before its wall-clock pause deadline. Wait
+    // until both consumers report unpaused, then publish one new message per
+    // filter so the delivery loop is woken after the deadline. The first
+    // delivered message is still the original paused-time message.
+    s115_wait_unpaused(&client, "P1").await;
+    s115_wait_unpaused(&client, "C1").await;
+    client
+        .publish("s115.in.push", Bytes::from_static(b"push-wake"))
+        .await
+        .expect("official async-nats S115 publish push wake");
+    client
+        .publish("s115.in.pull", Bytes::from_static(b"pull-wake"))
+        .await
+        .expect("official async-nats S115 publish pull wake");
+    client
+        .flush()
+        .await
+        .expect("official async-nats S115 wake flush");
     let push_later = if push_early {
         Value::Null
     } else {
