@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.554.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.555.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S192
+
+- 上游：`consumer.go selectStartingSeqNo` 的 `DeliverLastPerSubject` 分支读取 `mset.cfg.MaxMsgsPer`；若 `==1` 则 `o.sseq=state.FirstSeq` 且不创建 `o.lss`；否则对 filters 调用 `MultiLastSeqs`，无匹配取 LastSeq，有匹配取最小 last seq 并设置 `lastSeqSkipList{resume:LastSeq,seqs}`。
+- Rust：`js_select_starting_sequence` 的 `last_per_subject` 分支读取 stream config `max_msgs_per_subject`；为1时返回 `first_seq.max(1)`，skip_list 空、skip_resume=0；其他值保留既有按 filter 各 subject 最后 seq 的 skip-list 逻辑，无匹配回退 LastSeq。
+- 图与说明：[S192-jetstream-last-per-subject-max-msgs-per-subject.md](scenarios/S192-jetstream-last-per-subject-max-msgs-per-subject.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（S192A mmp1 filter target seq2：起点 FirstSeq=1，初始 delivered/ack_floor stream_seq=0、pending1（修复前 stream_seq=1），拉取/ACK 1/2，再发布 target2 seq4 可交付；S192B mmp1 filter 无匹配起点1/pending0（修复前起点2），发布 match seq3 后 pending1、拉取/ACK 1/3；S192C mmp2 对照仍 skip-list 起点 seq2、流位置1、pending1）；禁用 mmp==1 分支的敏感性验证出现 a_info_initial、b_info_initial、b_info_pending 差异；41 项 consumer 回归通过；lib 80、WebSocket 158→159、总 601、ref 435/1081（official 432 + raw3）、192 场景/960 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.555.0`（4,717,056 字节）；证据 `artifacts/verification/v0.555.0/native-windows/`。
+- 明确差异：仅单机、单账户 `$G`、memory stream、durable pull、ack_policy=explicit、单 filter_subject、mmp=1/2；未验证 filter_subjects 数组、删除/过期/purge 后起点、mmp 与其他配置组合、消费者重启、file、集群/复制、typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S191
 
 - 上游：`consumer.go newConsumer` 先 `o.cfg=*config`；legacy ephemeral 无 durable/oname/config.Name 时循环 `o.name=createConsumerName()` 直到无冲突，`createConsumerName()=getHash(nuid.Next())`，`getHashSize(...,8)` 对输入 SHA-256 并把前 8 字节按 `%62` 映射到 `0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz`。局部 `config.Name=o.name` 不回写已复制的 `o.cfg`，响应/INFO 的 `config.name` 为空并由 omitempty 省略。
@@ -3697,4 +3705,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.554.0`；Rust 总 **600 passed / 0 failed**；参考差分 **434 passed / 0 failed，1080 normalized events**（raw3 + official async-nats 431，S40–S325、S47–S191）；191 场景 / 955 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53056537613 与标签 `v0.554.0` run 53056543946 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。
+- **当前验证基线**：`nats-rs 0.555.0`；Rust 总 **601 passed / 0 failed**；参考差分 **435 passed / 0 failed，1081 normalized events**（raw3 + official async-nats 432，S40–S325、S47–S192）；192 场景 / 960 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53056537613 与标签 `v0.554.0` run 53056543946 均成功；结果为定向子集证据，**整体不是 nats-server v2.15.4 1:1，不是 1.0**。上游真实 filestore 格式/索引/恢复、故障注入与断电一致性、完整 Interest/WorkQueue/consumer/File 业务、复制与集群仍未完成；多语言矩阵、集中重构、性能 A/B 后置门禁不得启动。

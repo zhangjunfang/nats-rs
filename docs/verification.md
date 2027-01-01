@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.555.0（JetStream last_per_subject 在 max_msgs_per_subject=1 时的起始序列，S192）
+
+- 范围：修复 `last_per_subject` 在 `max_msgs_per_subject=1` 时的起始序列，按上游走普通消费者路径（FirstSeq、无 skip list）；mmp≠1 保留 skip-list 路径；新增 mmp=1 首匹配/无匹配与 mmp=2 对照官方差分。
+- 结果：库单元 80、授权 6、核心协议 15、治理 8、JetStream 20、监控 17、NKey 5、参考差分 288、TLS 3、WebSocket 159、main 0；总 **601 passed / 0 failed**；参考差分 **435 passed / 0 failed，1081 normalized events**（official async-nats 432 + raw3，S40–S325、S47–S192）。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.555.0`（4,717,056 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
 ## v0.554.0（JetStream legacy ephemeral consumer 自动命名与配置投影，S191）
 
 - 范围：修复 legacy 无名 ephemeral 消费者自动名为 `ephemeral_N` 的问题，改为 8 字符 base62 hash；并修复自动生成名被写回 `config.name` 的投影差异（上游在复制 `o.cfg` 后命名，config.name 为空并 omitempty 省略）。

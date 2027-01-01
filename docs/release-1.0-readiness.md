@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.554.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.555.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.555.0 状态更新：JetStream last_per_subject 在 max_msgs_per_subject=1 时的起始序列（S192）
+
+- **缺口与实现**：上游 `selectStartingSeqNo` 对 `DeliverLastPerSubject` 读取 stream `MaxMsgsPer`；若为 1 则视为普通消费者，`sseq=FirstSeq` 且不创建 skip list；否则用 `MultiLastSeqs` 建立 skip list。候选此前始终按 filter 各 subject 最后 seq 构造 skip list，导致 filter 首匹配不在 FirstSeq 时初始 delivered/ack_floor stream_seq 偏大，filter 无匹配时回退 LastSeq。修复：`last_per_subject` 分支读取 `max_msgs_per_subject`（缺省 -1）；为1时返回 `first_seq.max(1)`，保持 skip_list 空、skip_resume=0；其他值保留既有 skip-list 路径。
+- **验证**：新增 websocket 官方差分 `consumer_last_per_subject_max_msgs_per_subject_matches_reference_nats_server`（S192A mmp=1、filter `s192a.target` 首匹配 seq2：初始起点 FirstSeq=1，delivered/ack_floor stream_seq=0、pending1（修复前 stream_seq=1）；拉取/ACK 后 1/2，再发布 target2 seq4 可交付；S192B mmp=1、filter 无匹配：初始 0/0、pending0（修复前起点 LastSeq=2），发布 match seq3 后 pending1，拉取/ACK 1/3；S192C mmp=2 对照：仍 skip-list 起点 seq2、初始 stream_seq=1、pending1，拉取/ACK 1/2）；1 normalized event 与官方 nats-server v2.15.4 一致；禁用 mmp==1 分支的敏感性验证出现 a_info_initial、b_info_initial、b_info_pending 差异；41 项 consumer 回归通过。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.555.0`（4,717,056 字节）。
+- **边界**：仅单机、单账户 $G、memory stream、durable pull、ack_policy=explicit、单 filter_subject、mmp=1/2；未验证 filter_subjects 数组、删除/过期/purge 后起点、mmp 与其他配置组合、消费者重启、file、集群/复制、typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.554.0 状态更新：JetStream legacy ephemeral consumer 自动命名与配置投影（S191）
 
 - **缺口与实现**：legacy `CONSUMER.CREATE.<stream>` 无名且无 durable/config.name 时，候选此前生成 `ephemeral_{counter}`；上游 `createConsumerName()=getHash(nuid.Next())` 生成 8 字符 base62。候选新增 `js_create_consumer_name()`（随机 22 字符 base62 NUID 形状输入→SHA-256 前 8 字节→8 字符 base62，碰撞重试），并改用该名。上游 `newConsumer` 先复制 `o.cfg=*config` 再在局部 `config.Name` 写入生成名，所以顶层 name 为生成名而 config.name 为空并 omitempty 省略；候选在 `api_legacy_ephemeral && api_consumer_name.is_none() && config.name 空/缺失` 时移除 config.name。

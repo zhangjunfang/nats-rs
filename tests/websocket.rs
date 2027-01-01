@@ -39547,6 +39547,283 @@ async fn legacy_ephemeral_consumer_auto_name_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s192_last_per_subject_mmp_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s192-last-per-subject-mmp")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S192 client connects");
+    let mut event = serde_json::Map::new();
+
+    // A: with max_msgs_per_subject=1 upstream starts at FirstSeq and does not
+    // build a last-per-subject skip list, even when the filter matches a later
+    // message. Later matching messages must still be delivered normally.
+    event.insert(
+        "a_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S192A",
+            r#"{"name":"S192A","subjects":["s192a.>"],"storage":"memory","max_msgs_per_subject":1}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_pub_other".to_owned(),
+        s180_publish_ack(&client, "s192a.other", None, b"other").await,
+    );
+    event.insert(
+        "a_pub_target".to_owned(),
+        s180_publish_ack(&client, "s192a.target", None, b"target1").await,
+    );
+    event.insert(
+        "a_pub_tail".to_owned(),
+        s180_publish_ack(&client, "s192a.tail", None, b"tail").await,
+    );
+    event.insert(
+        "a_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S192A",
+            "C192A",
+            json!({
+                "durable_name": "C192A",
+                "filter_subject": "s192a.target",
+                "deliver_policy": "last_per_subject",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "a_info_initial".to_owned(),
+        s173_consumer_info(&client, "S192A", "C192A").await,
+    );
+    let pulled = s189_pull_and_ack(&client, "S192A", "C192A", 1).await;
+    event.insert("a_pulled".to_owned(), json!(pulled));
+    event.insert(
+        "a_info_after_ack".to_owned(),
+        s173_consumer_info(&client, "S192A", "C192A").await,
+    );
+    event.insert(
+        "a_pub_target2".to_owned(),
+        s180_publish_ack(&client, "s192a.target", None, b"target2").await,
+    );
+    event.insert(
+        "a_info_pending2".to_owned(),
+        s173_consumer_info(&client, "S192A", "C192A").await,
+    );
+    let pulled = s189_pull_and_ack(&client, "S192A", "C192A", 1).await;
+    event.insert("a_pulled2".to_owned(), json!(pulled));
+    event.insert(
+        "a_info_final".to_owned(),
+        s173_consumer_info(&client, "S192A", "C192A").await,
+    );
+
+    // B: with max_msgs_per_subject=1 and a filter that matches nothing, the
+    // start is still FirstSeq rather than the fallback LastSeq.
+    event.insert(
+        "b_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S192B",
+            r#"{"name":"S192B","subjects":["s192b.>"],"storage":"memory","max_msgs_per_subject":1}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "b_pub_other1".to_owned(),
+        s180_publish_ack(&client, "s192b.other1", None, b"other1").await,
+    );
+    event.insert(
+        "b_pub_other2".to_owned(),
+        s180_publish_ack(&client, "s192b.other2", None, b"other2").await,
+    );
+    event.insert(
+        "b_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S192B",
+            "C192B",
+            json!({
+                "durable_name": "C192B",
+                "filter_subject": "s192b.match",
+                "deliver_policy": "last_per_subject",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "b_info_initial".to_owned(),
+        s173_consumer_info(&client, "S192B", "C192B").await,
+    );
+    event.insert(
+        "b_pub_match".to_owned(),
+        s180_publish_ack(&client, "s192b.match", None, b"match").await,
+    );
+    event.insert(
+        "b_info_pending".to_owned(),
+        s173_consumer_info(&client, "S192B", "C192B").await,
+    );
+    let pulled = s189_pull_and_ack(&client, "S192B", "C192B", 1).await;
+    event.insert("b_pulled".to_owned(), json!(pulled));
+    event.insert(
+        "b_info_after_ack".to_owned(),
+        s173_consumer_info(&client, "S192B", "C192B").await,
+    );
+
+    // C: max_msgs_per_subject=2 keeps the normal last-per-subject skip-list
+    // path and starts at the latest matching sequence.
+    event.insert(
+        "c_create".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S192C",
+            r#"{"name":"S192C","subjects":["s192c.>"],"storage":"memory","max_msgs_per_subject":2}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "c_pub_other".to_owned(),
+        s180_publish_ack(&client, "s192c.other", None, b"other").await,
+    );
+    event.insert(
+        "c_pub_target".to_owned(),
+        s180_publish_ack(&client, "s192c.target", None, b"target").await,
+    );
+    event.insert(
+        "c_pub_tail".to_owned(),
+        s180_publish_ack(&client, "s192c.tail", None, b"tail").await,
+    );
+    event.insert(
+        "c_consumer".to_owned(),
+        s173_consumer_create(
+            &client,
+            "S192C",
+            "C192C",
+            json!({
+                "durable_name": "C192C",
+                "filter_subject": "s192c.target",
+                "deliver_policy": "last_per_subject",
+                "ack_policy": "explicit"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "c_info_initial".to_owned(),
+        s173_consumer_info(&client, "S192C", "C192C").await,
+    );
+    let pulled = s189_pull_and_ack(&client, "S192C", "C192C", 1).await;
+    event.insert("c_pulled".to_owned(), json!(pulled));
+    event.insert(
+        "c_info_after_ack".to_owned(),
+        s173_consumer_info(&client, "S192C", "C192C").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_last_per_subject_max_msgs_per_subject_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-last-per-subject-mmp-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S192 last_per_subject mmp server");
+    let candidate_events = s192_last_per_subject_mmp_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S192 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S192");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s192_last_per_subject_mmp_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S192 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate last_per_subject max_msgs_per_subject=1 start differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S192 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({

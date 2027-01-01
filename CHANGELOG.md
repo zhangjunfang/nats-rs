@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.555.0] - 2027-01-01
+
+- **JetStream last_per_subject 在 max_msgs_per_subject=1 时的起始序列（S192）**：修复 `js_select_starting_sequence` 的 `last_per_subject` 分支在 `max_msgs_per_subject=1` 时仍构造 skip list 的问题。上游 `selectStartingSeqNo` 在该配置下视为普通消费者，`sseq=FirstSeq` 且不创建 `o.lss`，因此 filter 首匹配不在 FirstSeq 时初始 delivered/ack_floor 为 FirstSeq-1，无匹配时仍从 FirstSeq 开始。候选读取 stream config 的 `max_msgs_per_subject`（缺省 -1）；为 1 时返回 `first_seq.max(1)`，保持 skip_list 空、skip_resume=0；其他值保留按 filter 各 subject 最后 seq 的 skip-list 路径（有匹配取最小、无匹配回退 last_seq）。
+- **验证**：新增 websocket 官方差分 `consumer_last_per_subject_max_msgs_per_subject_matches_reference_nats_server`：S192A（mmp=1；other seq1、target seq2、tail seq3；filter s192a.target）：初始起点 FirstSeq=1，INFO delivered/ack_floor stream_seq=0、pending=1（修复前 stream_seq=1）；拉取 target 并 ACK 后 1/2、1/2；再发布 target2 seq4（mmp=1 覆盖旧 subject 消息）后可正常拉取交付；S192B（mmp=1；other1 seq1、other2 seq2；filter s192b.match 无匹配）：初始 0/0、ack 0/0、pending=0（修复前起点 LastSeq=2，流位置1）；发布 match seq3 后 pending=1，拉取/ACK 后 1/3；S192C（mmp=2 对照）：仍走 skip-list，起点 seq2、初始 stream_seq=1、pending=1，拉取/ACK 后 1/2；1 个 normalized event 与官方 nats-server v2.15.4 一致；禁用 mmp==1 分支的敏感性验证出现 `a_info_initial`、`b_info_initial`、`b_info_pending` 差异；41 项 consumer 回归通过。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.555.0`（4,717,056 字节）；干净全量证据 `artifacts/verification/v0.555.0/native-windows/`。
+- **边界**：仅单机、单账户 `$G`、memory stream、durable pull、ack_policy=explicit、单 filter_subject、mmp=1 与 mmp=2 对照；未验证 filter_subjects 数组、删除/过期/purge 后起点、mmp 与其他配置组合、消费者重启、file、集群/复制、typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.554.0] - 2027-01-01
 
 - **JetStream legacy ephemeral consumer 自动命名与配置投影（S191）**：修复 legacy `$JS.API.CONSUMER.CREATE.<stream>` 无 subject 名、无 durable、无 `config.name` 时的自动命名：候选此前使用 `ephemeral_{counter}`，上游使用 `createConsumerName()=getHash(nuid.Next())`（8 字符 base62）。新增 `js_create_consumer_name()`：随机 22 字符 base62 NUID 形状输入→SHA-256 前 8 字节→8 字符 base62，碰撞循环重试；legacy 无名路径改用该名。上游 `newConsumer` 先复制 `o.cfg=*config` 再在局部 `config.Name` 写入生成名，因此响应/INFO 的顶层 name 为生成名而 `config.name` 为空并 omitempty 省略；候选在 `api_legacy_ephemeral && api_consumer_name.is_none()` 且 config.name 空/缺失时移除 `config.name`。显式名称、durable、新式路由不变。

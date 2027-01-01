@@ -9526,24 +9526,33 @@ fn js_select_starting_sequence(
                         .to_owned(),
                 ));
             }
-            skip_resume = stream.last_seq;
-            let mut latest_per_subject: BTreeMap<&str, u64> = BTreeMap::new();
-            for message in stream
-                .messages
-                .values()
-                .filter(|message| js_subject_matches_filters(&message.subject, filter_subjects))
-            {
-                latest_per_subject.insert(message.subject.as_str(), message.seq);
-            }
-            let mut seqs: Vec<u64> = latest_per_subject.into_values().collect();
-            seqs.sort_unstable();
-            if let Some(first) = seqs.first().copied() {
-                skip_list = seqs;
-                first
-            } else if stream.first_seq == 0 {
-                1
+            let max_msgs_per_subject = stream
+                .config
+                .get("max_msgs_per_subject")
+                .and_then(Value::as_i64)
+                .unwrap_or(-1);
+            if max_msgs_per_subject == 1 {
+                stream.first_seq.max(1)
             } else {
-                stream.last_seq
+                skip_resume = stream.last_seq;
+                let mut latest_per_subject: BTreeMap<&str, u64> = BTreeMap::new();
+                for message in stream
+                    .messages
+                    .values()
+                    .filter(|message| js_subject_matches_filters(&message.subject, filter_subjects))
+                {
+                    latest_per_subject.insert(message.subject.as_str(), message.seq);
+                }
+                let mut seqs: Vec<u64> = latest_per_subject.into_values().collect();
+                seqs.sort_unstable();
+                if let Some(first) = seqs.first().copied() {
+                    skip_list = seqs;
+                    first
+                } else if stream.first_seq == 0 {
+                    1
+                } else {
+                    stream.last_seq
+                }
             }
         }
         _ => {
