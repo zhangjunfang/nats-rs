@@ -16,4 +16,4 @@ S215 test: official async-nats differential stream_update_nonstrict_nested_unkno
 S215 sensitivity: before the fix 5 event keys differ (final_info, u02_unknown_placement, u03_unknown_transform, u04_unknown_republish, u06_unknown_all). u01, u05, u07 and u08 already matched. Rerunning against the v0.577.0 HEAD source reproduces the same 5 differences. Restored source passes S215, all 61 stream_ websocket tests (including S155-S170 and S201-S214) and clippy.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.578.0 size 4764160 bytes
 scenario documents: 215 scenarios / 1075 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53195419492 and tag v0.578.0 run 53195429112 both success; native Windows runner, no WSL/Kiri

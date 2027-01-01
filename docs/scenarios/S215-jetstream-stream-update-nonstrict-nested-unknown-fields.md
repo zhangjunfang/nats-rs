@@ -149,6 +149,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.578.0。
 - **覆盖**：S215A 的 8 个 UPDATE 探针（顶层/placement/transform/republish/consumer_limits 未知键、全部叠加、已知字段类型错误）与最终 INFO。
 - **未覆盖**：见上方边界；特别不宣称 mirror/sources 未知嵌套非 strict 单独差分、混合大小写嵌套类型错误原始拼写、重复键冲突顺序、typed async-nats/file/cluster 已完成。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.578.0 原生 Windows `main` run 53195419492、标签 `v0.578.0` run 53195429112 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：STREAM.UPDATE 在 `strict=false` 下现与 Go fallback 一致：已知结构体层级未知字段被忽略而非保存，已知字段仍类型校验与大小写折叠，strict 模式继续基于原始 payload 报错；修复前 5 个差异，回退 v0.577.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。
