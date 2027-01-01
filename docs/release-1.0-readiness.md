@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.570.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.571.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.571.0 状态更新：JetStream STREAM.UPDATE 可选对象字段校验（placement/transform/republish）（S208）
+
+- **缺口与实现**：上游 checkStreamCfgLocked 校验 subject_transform 源（400/10155）与映射（400/10156）、republish 目标循环与映射（500/10052）及 placement.preferred（500/10052），并清理空 placement、归一化 republish src/dest；候选创建路径已有这些检查，更新路径缺少。修复：新增 `js_validate_stream_object_fields`（从创建路径复制现有逻辑，创建路径不变），UPDATE 在 S203/S204 默认化与 S207 副本校验后、duplicate_window 默认化前调用，传入最终 subjects 且 pedantic 固定 false；成功路径其它默认化/合并未改。
+- **验证**：新增 websocket 官方差分 `stream_update_object_field_validation_matches_reference_nats_server`（S208，1 normalized event）：S208A 七个 UPDATE 探针 p1 placement.preferred、p2 placement={}、p7 placement tags、p3 transform 非法源、p4 transform 非法目标映射、p5 republish 循环、p6 republish 非法映射；修复前 7 个事件差异（p1-p6 UPDATE 与最终 INFO），p7 匹配；用 v0.570.0 源码重跑重现同样 7 个差异；10 项 stream_update、3 项 mirror/source、S198、jetstream 20 项、S166/S167/S168 创建校验回归与 clippy 通过。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.571.0`（4,746,752 字节）。
+- **边界**：仅单机、单账户 `$G`、memory stream 配置 API，无消息发布/交付、无消费者、无 file 数据写入或重启恢复；未覆盖 UPDATE pedantic 语义、placement 运行期、transform/republish 实际消息运行期、mirror/sources 流、字段类型/非法 JSON 解码、服务器级 limit 配置、年0/负年份、偏移秒、超纳秒、typed async-nats 完整 StreamConfig 路径；STREAM.UPDATE 其余字段完整替换未实现；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
 ## v0.570.0 状态更新：JetStream STREAM.CREATE 与 STREAM.UPDATE 副本数校验（S207）
 

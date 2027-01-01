@@ -7066,6 +7066,173 @@ fn js_validate_stream_cross_stream(
     Ok(())
 }
 
+fn js_validate_stream_object_fields(
+    kind: &str,
+    config: &mut serde_json::Map<String, Value>,
+    subjects: &[String],
+    pedantic: bool,
+) -> Result<(), Vec<u8>> {
+    if config.get("subject_transform").is_some_and(Value::is_null) {
+        config.remove("subject_transform");
+    }
+    if config.get("republish").is_some_and(Value::is_null) {
+        config.remove("republish");
+    }
+    if config.get("mirror").is_some_and(Value::is_null) {
+        config.remove("mirror");
+    }
+    if config.get("sources").is_some_and(|value| {
+        value.is_null() || value.as_array().is_some_and(|items| items.is_empty())
+    }) {
+        config.remove("sources");
+    }
+    if let Some(transform) = config.get("subject_transform").and_then(Value::as_object) {
+        let source = transform.get("src").and_then(Value::as_str).unwrap_or("");
+        let destination = transform.get("dest").and_then(Value::as_str).unwrap_or("");
+        if !source.is_empty() && !js_is_valid_subject(source) {
+            return Err(js_error(
+                kind,
+                400,
+                10155,
+                &format!("stream transform source: invalid subject {source}"),
+            ));
+        }
+        if let Some(error) = js_validate_mapping(source, destination) {
+            return Err(js_error(
+                kind,
+                400,
+                10156,
+                &format!("stream transform: {error}"),
+            ));
+        }
+    }
+    let transform_pair = config
+        .get("subject_transform")
+        .and_then(Value::as_object)
+        .map(|transform| {
+            (
+                transform
+                    .get("src")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                transform
+                    .get("dest")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+            )
+        });
+    if let Some(republish) = config.get_mut("republish").and_then(Value::as_object_mut) {
+        let mut source = republish
+            .get("src")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let mut destination = republish
+            .get("dest")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        if source.is_empty() {
+            if pedantic {
+                return Err(js_error(
+                    kind,
+                    400,
+                    10157,
+                    "pedantic mode: republish source can not be empty",
+                ));
+            }
+            source = ">".to_owned();
+        }
+        if destination == ">" && source == ">" {
+            if let Some((transform_source, transform_destination)) = &transform_pair {
+                if subjects.len() == 1 && transform_source == &subjects[0] {
+                    if pedantic {
+                        return Err(js_error(
+                            kind,
+                            400,
+                            10157,
+                            "pedantic mode: implicit republish based on subject transform",
+                        ));
+                    }
+                    source = transform_destination.clone();
+                    destination = transform_destination.clone();
+                }
+            }
+        }
+        for subject in subjects {
+            if js_subjects_collide(&destination, subject) {
+                return Err(js_error(
+                    kind,
+                    500,
+                    10052,
+                    "stream configuration for republish destination forms a cycle",
+                ));
+            }
+        }
+        if js_new_subject_transform_error(&source, &destination).is_some() {
+            return Err(js_error(
+                kind,
+                500,
+                10052,
+                &format!(
+                    "stream configuration for republish with transform from '{source}' to '{destination}' not valid"
+                ),
+            ));
+        }
+        republish.insert("src".to_owned(), Value::String(source));
+        republish.insert("dest".to_owned(), Value::String(destination));
+    }
+    if config.get("placement").is_some_and(Value::is_null) {
+        config.remove("placement");
+    }
+    let mut remove_placement = false;
+    let mut placement_tags_is_array = false;
+    if let Some(placement) = config.get_mut("placement").and_then(Value::as_object_mut) {
+        for field in ["cluster", "preferred"] {
+            let remove = placement
+                .get(field)
+                .is_some_and(|value| value.is_null() || value.as_str() == Some(""));
+            if remove {
+                placement.remove(field);
+            }
+        }
+        let remove_tags = match placement.get("tags") {
+            None => false,
+            Some(Value::Null) => true,
+            Some(Value::Array(items)) => {
+                placement_tags_is_array = true;
+                items.is_empty()
+            }
+            Some(_) => false,
+        };
+        if remove_tags {
+            placement.remove("tags");
+        }
+        if placement.is_empty() && !placement_tags_is_array {
+            remove_placement = true;
+        }
+    }
+    if remove_placement {
+        config.remove("placement");
+    }
+    if config
+        .get("placement")
+        .and_then(Value::as_object)
+        .and_then(|placement| placement.get("preferred"))
+        .is_some_and(|preferred| preferred.as_str().is_some_and(|value| !value.is_empty()))
+    {
+        return Err(js_error(
+            kind,
+            500,
+            10052,
+            "preferred server not permitted in placement",
+        ));
+    }
+    Ok(())
+}
+
 fn js_parse_create(
     name: &str,
     payload: &[u8],
@@ -14336,6 +14503,22 @@ fn handle_js_api(
                 10074,
                 "replicas > 1 not supported in non-clustered mode",
             ));
+        }
+        let update_subjects: Vec<String> = config
+            .get("subjects")
+            .and_then(Value::as_array)
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Err(error) =
+            js_validate_stream_object_fields(kind, &mut config, &update_subjects, false)
+        {
+            return Some(error);
         }
         let duplicate_window_is_zero = config
             .get("duplicate_window")
