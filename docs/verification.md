@@ -7,6 +7,7 @@
 
 - 新增 websocket 官方差分 `stream_update_omitted_limits_match_reference_nats_server`：S202A 省略全部数值限制、S202B 仅显式提供 `max_msgs=3`；UPDATE 响应与 INFO 的 subjects 及 7 个限制字段应与上游默认化一致（A：max_consumers=-1、max_msgs=-1、max_bytes=-1、max_age=0、max_msgs_per_subject=-1、max_msg_size=-1、duplicate_window=2m；B：max_msgs=3，其余同上）。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 4 个差异，临时禁用默认化与 duplicate_window 分支重现同样 4 个差异；4 项 `stream_update`、3 项 mirror/source 回归、S198 与 clippy 通过。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.565.0`（4,729,856 字节）；证据目录含 all-rust-tests（611 passed）、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53115577205、标签 `v0.565.0` run 53115584709 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 
 ## v0.564.1（S115 暂停恢复测试稳定性，无生产代码变更）
 

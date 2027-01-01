@@ -9,6 +9,8 @@
 - **计数与构建**：Rust **611 passed / 0 failed**；参考差分 **445 passed / 0 failed，1091 normalized events**；202 场景 / 1010 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.565.0`（4,729,856 字节）；证据 `artifacts/verification/v0.565.0/native-windows/`。
 - **边界**：仅单机 memory stream、无消息交付；只覆盖 6 个数值限制与 duplicate_window 的省略默认及显式 max_msgs 保留；STREAM.UPDATE 对其他字段仍采用候选字段合并，未实现完整配置替换；未覆盖运行期 mirror/source、年 0/负年份、偏移秒、超纳秒、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
+- **托管CI核验**：v0.565.0 原生 Windows `main` run 53115577205、标签 `v0.565.0` run 53115584709 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S202 及全部 611 项测试。
+
 ## [0.564.1] - 2027-01-01
 
 - **测试稳定性补丁：S115 暂停恢复等待窗口（无生产代码变更）**：v0.564.0 main CI run 53107585602 在既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server` 失败——参考端 pause 恢复交付未在 pull 15s expires 内出现，`pull_later` 为 408、`push_later` 为空，而候选已恢复交付；同一提交标签 CI run 53107592181 成功。将 S115 的 `pause_until` 3s→5s、pull `expires` 15s→60s、push/pull later 等待 15s→60s，保留暂停抑制与恢复交付断言。定向连续 3 次通过（约 10.6s/次）；生产代码、协议语义与计数不变。

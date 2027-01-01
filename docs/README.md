@@ -321,6 +321,7 @@ Mermaid 图使用 GitHub 原生渲染，不依赖外部图片生成器。
 - 托管CI核验：v0.562.0 原生 Windows `main` run 53097301541、标签 `v0.562.0` run 53097307056 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.563.0 原生 Windows `main` run 53102689562、标签 `v0.563.0` run 53102694799 均成功（无 WSL/Kiri）。
 - 托管CI核验：v0.564.1 原生 Windows `main` run 53110333865、标签 `v0.564.1` run 53110339798 均成功（无 WSL/Kiri）。
+- 托管CI核验：v0.565.0 原生 Windows `main` run 53115577205、标签 `v0.565.0` run 53115584709 均成功（无 WSL/Kiri）。
 - 当前增量 v0.565.0（S202）：修复 STREAM.UPDATE 省略数值限制字段时从旧配置继承的问题。UPDATE 合并前记录 `max_consumers`/`max_msgs`/`max_bytes`/`max_age`/`max_msgs_per_subject`/`max_msg_size`/`duplicate_window` 是否在请求中；省略的 6 个数值限制重置为创建默认 `-1`/`0`；省略 `duplicate_window` 时，若无 mirror 且无 sources 则按最终 `max_age` 计算 `max_age>0 ? min(max_age,120s) : 120s`，存在 mirror/sources 时移除；显式提供的限制值保留。S202A 省略全部限制后全部重置且 duplicate_window=2m；S202B 仅显式 `max_msgs=3`，保留 3、其余重置且 duplicate_window=2m。修复前 4 个事件差异（两次 UPDATE 与两次 INFO），临时禁用默认化与 duplicate_window 分支重现同样 4 个差异；1 normalized event 与官方一致；4 项 STREAM.UPDATE、3 项 mirror/source 回归、S198 与 clippy 通过；STREAM.UPDATE 其他字段完整替换仍是已知边界，见 [S202 场景](scenarios/S202-jetstream-stream-update-omitted-limits.md)。
 
 - 当前补丁 v0.564.1（S115 测试稳定性，无生产代码变更）：v0.564.0 main CI run 53107585602 失败于既有 `consumer_pause_suppresses_then_resumes_delivery_matches_reference_nats_server`——参考端 pull 在 15s expires 内收到 408、push_later 为空，而候选已恢复交付；同提交标签 CI run 53107592181 成功。将 S115 的 pause_until 3s→5s、pull expires 15s→60s、push/pull later 等待 15s→60s，保留暂停抑制与恢复交付断言。定向连续 3 次通过（每次约 10.6s）；Rust 610 / 参考 444-1090 / 201 场景-1005 图不变。

@@ -15,4 +15,4 @@ S202 test: stream_update_omitted_limits_match_reference_nats_server (official as
 scenario documents: 202 scenarios / 1010 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
 note: an earlier full-suite attempt in this round hit host disk exhaustion while linking (No space left on device); the regenerable target/debug/incremental cache was removed and this clean full run passed.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.565.0 size 4729856 bytes
-hosted CI: pending
+hosted CI: main run 53115577205 and tag v0.565.0 run 53115584709 both success; native Windows runner, no WSL/Kiri

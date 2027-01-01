@@ -146,6 +146,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.565.0。
 - **覆盖**：S202A 省略全部限制、S202B 只提供 max_msgs；UPDATE 响应与 INFO 的 7 个限制字段和 subjects。
 - **未覆盖**：见上方边界；尤其不宣称 STREAM.UPDATE 对 retention、discard、compression、sealed 等其他字段已完成完整替换。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.565.0 原生 Windows `main` run 53115577205、标签 `v0.565.0` run 53115584709 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：STREAM.UPDATE 省略的数值限制和 duplicate_window 现在按创建默认值/计算规则更新；修复前 4 个差异，禁用默认分支可重现。该增量是更新完整替换语义的局部对齐，**不代表完整 nats-server v2.15.4 1:1 或 1.0**。

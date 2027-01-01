@@ -9,6 +9,7 @@
 - **缺口与实现**：STREAM.UPDATE 将请求解码为完整 `StreamConfigRequest`，未提供的数值限制为零值，上游随后归一化为创建默认值；候选以旧配置为底合并，省略 `max_consumers`、`max_msgs`、`max_bytes`、`max_age`、`max_msgs_per_subject`、`max_msg_size`、`duplicate_window` 时保留旧自定义限制。修复：UPDATE 合并前记录这 7 个键是否存在；省略的 6 个数值限制重置为创建默认值（`max_consumers=-1`、`max_msgs=-1`、`max_bytes=-1`、`max_age=0`、`max_msgs_per_subject=-1`、`max_msg_size=-1`）；省略的 `duplicate_window` 在无 mirror 且无 sources 时按最终 `max_age>0 ? min(max_age,120s) : 120s` 计算，存在 mirror/sources 时移除。请求显式提供的限制值保留；其他字段合并逻辑未改。
 - **验证**：新增 websocket 官方差分 `stream_update_omitted_limits_match_reference_nats_server`（S202，1 normalized event）：A 省略全部限制 → 全部重置且 duplicate_window=2m；B 仅提供 `max_msgs=3` → 保留 3，其余重置且 duplicate_window=2m；UPDATE 响应与 INFO 一致。修复前 4 个差异（两次 UPDATE 与两次 INFO），临时禁用默认化与 duplicate_window 分支重现同样 4 个差异；4 项 `stream_update`、3 项 mirror/source 回归、S198 与 clippy 通过。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.565.0`（4,729,856 字节）。
+- **托管CI**：`main` run 53115577205、标签 `v0.565.0` run 53115584709 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **边界**：仅单机、单账户 `$G`、memory stream、无消息交付、官方 raw STREAM.UPDATE/INFO；只覆盖上述 6 个数值限制与 duplicate_window 的省略默认、以及显式提供 max_msgs 的保留。STREAM.UPDATE 对其他字段（retention/discard/compression/persist_mode/subject_transform/republish 等）仍采用候选字段合并，未实现完整配置替换；运行期 mirror/source 投递、年0/负年份、偏移秒、超纳秒、file 存储、limits 组合、重启、集群复制、typed async-nats 完整 StreamConfig 路径未验证；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
 ## v0.564.1 状态更新：S115 暂停恢复测试稳定性（无生产变更）
