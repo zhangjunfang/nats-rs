@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.556.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.557.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1050,6 +1050,15 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+
+### S194
+
+- 上游：`ConsumerConfig.OptStartSeq`、`Direct`、`Sourcing` 均带 `omitempty`；Go 解码 JSON `null` 到非指针字段保持零值，规范化存储/响应省略显式 0、false、null。`action=create` 对规范化配置执行 `DeepEqual`，`opt_start_seq:0` 与缺失键等价；更新路径的不可变字段比较也不应把显式 0 当作修改。
+- Rust：在 `js_parse_consumer_config_with_limits` 的既有校验后 `omitempty` 清理表加入 `opt_start_seq`、`direct`、`sourcing`，移除 `null`/0/false；非零值、true、校验错误与其他默认逻辑不变。
+- 图与说明：[S194-jetstream-consumer-zero-omitempty-action-create.md](scenarios/S194-jetstream-consumer-zero-omitempty-action-create.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（S194A 基础创建后 `action=create` 携带 `opt_start_seq:0`/`direct:false`/`sourcing:false` 参考幂等成功、候选修复前 400/10148；`action=update` 参考成功、候选修复前 400/10003；S194B 三者 `null` 创建参考省略、候选修复前保留 null）；修复前 4 个事件差异，禁用三个清理键仍 4 个差异；43 项 consumer 回归通过；lib 80、WebSocket 160→161、总 603、ref 437/1083（official 434 + raw3）、194 场景/970 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.557.0`（4,719,104 字节）；证据 `artifacts/verification/v0.557.0/native-windows/`。
+- 明确差异：仅单机、memory stream、durable pull、ack_policy=explicit、无消息创建/更新/INFO 与指定字段；未验证 `direct=true`/`sourcing=true` 运行时、其他不可变字段矩阵、`action=create` 全字段 null 组合、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
 ### S193
 
@@ -3716,4 +3725,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.556.0`；Rust 总 **602 passed / 0 failed**；参考差分 **436 passed / 0 failed，1082 normalized events**（raw3 + official async-nats 433，S40–S325、S47–S193）；193 场景 / 965 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53067312417 与标签 `v0.556.0` run 53067321046 均成功（原生 Windows runner，无 WSL/Kiri）；
+- **当前验证基线**：`nats-rs 0.557.0`；Rust 总 **603 passed / 0 failed**；参考差分 **437 passed / 0 failed，1083 normalized events**（raw3 + official async-nats 434，S40–S325、S47–S194）；194 场景 / 970 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。

@@ -8893,11 +8893,14 @@ fn js_parse_consumer_config_with_limits(
         );
     }
     for key in [
+        "opt_start_seq",
         "idle_heartbeat",
         "inactive_threshold",
         "flow_control",
         "headers_only",
         "mem_storage",
+        "direct",
+        "sourcing",
         "sample_freq",
         "rate_limit_bps",
         "priority_timeout",

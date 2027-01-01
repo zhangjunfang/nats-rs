@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.557.0] - 2027-01-01
+
+- **JetStream 消费者 opt_start_seq/direct/sourcing 零值省略与 action=create 幂等（S194）**：`ConsumerConfig` 的 `opt_start_seq`、`direct`、`sourcing` 均带 `omitempty`，显式 `0`/`false`/JSON `null` 应归一化为零值并从存储/响应中省略。候选清理表遗漏三者，导致 `action=create` 幂等判等失败、`action=update` 把 `opt_start_seq:0` 误判为修改不可变开始序列，以及创建/更新/INFO 多出字段。将三键加入既有校验后的清理表，按现有规则移除 `null`/0/false；不改变非零值、true、校验顺序或默认值。
+- **验证**：新增 websocket 官方差分 `consumer_explicit_zero_omitempty_matches_reference_nats_server`（S194A：基础创建后携带 `opt_start_seq:0`/`direct:false`/`sourcing:false` 执行 `action=create`，参考幂等成功、候选修复前 400/10148；同配置 `action=update` 参考成功、候选修复前 400/10003；S194B：三者 `null` 创建与 INFO，参考接受并省略、候选修复前保留 null）；1 normalized event 与官方 nats-server v2.15.4 一致；修复前 4 个事件差异，禁用三个清理键仍 4 个差异；43 项 consumer 回归通过。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.557.0`（4,719,104 字节）；干净全量证据 `artifacts/verification/v0.557.0/native-windows/`。
+- **边界**：仅单机、memory stream、durable pull、ack_policy=explicit、无消息创建/更新/INFO 与指定字段；未验证 `direct=true`/`sourcing=true` 运行时、其他不可变字段更新矩阵、`action=create` 全字段 null 组合、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.556.0] - 2027-01-01
 
 - **JetStream 消费者空切片、可选字段省略与 FilterSubject 回退（S193）**：修复 `js_consumer_filter_subjects` 在 `filter_subjects` 为空数组/null 时忽略 `filter_subject` 的问题，并在校验后按 Go `omitempty` 归一化消费者配置：移除空/null 的 `filter_subjects`、`backoff`、`priority_groups`，移除空 `durable_name`/`name`/`description`/`filter_subject`/`deliver_subject`/`deliver_group`/`sample_freq`，移除 null 的 `opt_start_time`/`pause_until` 与 `priority_policy:"none"`。上游 `gatherSubjectFilters` 将非空 `FilterSubject` 追加到 `FilterSubjects`，空数组不再遮蔽字面量过滤器。

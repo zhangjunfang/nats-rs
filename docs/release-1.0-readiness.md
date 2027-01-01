@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.556.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.557.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.557.0 状态更新：JetStream 消费者 opt_start_seq/direct/sourcing 零值省略与 action=create 幂等（S194）
+
+- **缺口与实现**：`ConsumerConfig` 的 `opt_start_seq`、`direct`、`sourcing` 均带 `omitempty`，显式 `0`/`false`/JSON `null` 最终应成为零值并从存储及响应省略。候选清理表遗漏三者，导致 `action=create` 的规范化配置判等失败、`action=update` 把 `opt_start_seq:0` 误判为修改不可变开始序列，以及创建/更新/INFO 多出字段。修复：将三者加入既有校验后的 `omitempty` 清理表，按现有规则移除 `null`/0/false；不改变非零 `opt_start_seq`、`direct=true`/`sourcing=true`、校验顺序或默认值。
+- **验证**：新增 websocket 官方差分 `consumer_explicit_zero_omitempty_matches_reference_nats_server`（S194）：A 先以 `durable_name=C194A`/`filter_subject=s194.a`/`ack_policy=explicit` 创建，再携带 `opt_start_seq:0`/`direct:false`/`sourcing:false` 执行 `action=create`，参考幂等成功，候选修复前返回 400/10148；同配置 `action=update` 参考成功，候选修复前因开始序列键差异返回 400/10003；B 以三者 `null` 创建 `C194B`，参考接受并省略，候选修复前在创建响应/INFO 保留 null。1 normalized event 与参考 nats-server v2.15.4 一致；修复前 4 个事件差异，禁用三个清理键仍 4 个差异；43 项 consumer 相关 websocket 回归通过。
+- **边界**：仅单机、memory stream、durable pull、`ack_policy=explicit`、无消息创建/更新/INFO 与官方 async-nats 原始请求；未验证 `direct=true`/`sourcing=true` 完整运行时、其他不可变字段更新矩阵、`action=create` 携带全部字段 null 的组合、重启/file/limits/集群复制、typed async-nats 完整 Config 路径；其他 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.557.0`（4,719,104 字节）。
 
 ## v0.556.0 状态更新：JetStream 消费者空切片、可选字段省略与 FilterSubject 回退（S193）
 
