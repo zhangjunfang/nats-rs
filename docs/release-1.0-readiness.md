@@ -10,6 +10,7 @@
 - **验证**：新增 websocket 官方差分 `consumer_explicit_zero_omitempty_matches_reference_nats_server`（S194）：A 先以 `durable_name=C194A`/`filter_subject=s194.a`/`ack_policy=explicit` 创建，再携带 `opt_start_seq:0`/`direct:false`/`sourcing:false` 执行 `action=create`，参考幂等成功，候选修复前返回 400/10148；同配置 `action=update` 参考成功，候选修复前因开始序列键差异返回 400/10003；B 以三者 `null` 创建 `C194B`，参考接受并省略，候选修复前在创建响应/INFO 保留 null。1 normalized event 与参考 nats-server v2.15.4 一致；修复前 4 个事件差异，禁用三个清理键仍 4 个差异；43 项 consumer 相关 websocket 回归通过。
 - **边界**：仅单机、memory stream、durable pull、`ack_policy=explicit`、无消息创建/更新/INFO 与官方 async-nats 原始请求；未验证 `direct=true`/`sourcing=true` 完整运行时、其他不可变字段更新矩阵、`action=create` 携带全部字段 null 的组合、重启/file/limits/集群复制、typed async-nats 完整 Config 路径；其他 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.557.0`（4,719,104 字节）。
+- **托管CI**：`main` run 53073350231、标签 `v0.557.0` run 53073358566 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 
 ## v0.556.0 状态更新：JetStream 消费者空切片、可选字段省略与 FilterSubject 回退（S193）
 

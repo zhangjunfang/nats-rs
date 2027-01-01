@@ -131,6 +131,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.557.0。
 - **覆盖**：S194A 基础创建 + 显式零值/false 的 `action=create` 与 `action=update`；S194B 显式 null 创建与 INFO；另验证 S193 的空切片/FilterSubject 回退及 S192 的 `max_msgs_per_subject=1` 起始逻辑不受影响。
 - **未覆盖**：见上方边界；不将本场景扩展为完整消费者更新矩阵、direct/sourcing 全量运行时、持久化重启、集群复制或完整 JetStream。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.557.0 原生 Windows `main` run 53073350231、标签 `v0.557.0` run 53073358566 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S194 及全部 603 项测试。
 
 - **结论**：消费者配置中的 `opt_start_seq`、`direct`、`sourcing` 显式零值/false/null 现在与 Go `omitempty` 一致；`action=create` 幂等与 `action=update` 不可变字段比较也恢复上游语义。该增量仅为消费者配置与 action 语义的局部修复，**不代表完整 nats-server v2.15.4 1:1 或 1.0**。

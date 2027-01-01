@@ -9,6 +9,7 @@
 - **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.557.0`（4,719,104 字节）；干净全量证据 `artifacts/verification/v0.557.0/native-windows/`。
 - **边界**：仅单机、memory stream、durable pull、ack_policy=explicit、无消息创建/更新/INFO 与指定字段；未验证 `direct=true`/`sourcing=true` 运行时、其他不可变字段更新矩阵、`action=create` 全字段 null 组合、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.557.0 原生 Windows `main` run 53073350231、标签 `v0.557.0` run 53073358566 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S194 及全部 603 项测试。
 ## [0.556.0] - 2027-01-01
 
 - **JetStream 消费者空切片、可选字段省略与 FilterSubject 回退（S193）**：修复 `js_consumer_filter_subjects` 在 `filter_subjects` 为空数组/null 时忽略 `filter_subject` 的问题，并在校验后按 Go `omitempty` 归一化消费者配置：移除空/null 的 `filter_subjects`、`backoff`、`priority_groups`，移除空 `durable_name`/`name`/`description`/`filter_subject`/`deliver_subject`/`deliver_group`/`sample_freq`，移除 null 的 `opt_start_time`/`pause_until` 与 `priority_policy:"none"`。上游 `gatherSubjectFilters` 将非空 `FilterSubject` 追加到 `FilterSubjects`，空数组不再遮蔽字面量过滤器。

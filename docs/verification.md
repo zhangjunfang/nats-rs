@@ -7,6 +7,7 @@
 
 - 新增 websocket 官方差分 `consumer_explicit_zero_omitempty_matches_reference_nats_server`：S194A 携带显式 `opt_start_seq:0`/`direct:false`/`sourcing:false` 的 `action=create` 应幂等成功（候选修复前 400/10148），`action=update` 不应误报不可变开始序列修改（候选修复前 400/10003）；S194B 以三者 `null` 创建与 INFO 投影应省略字段（候选修复前保留 null）。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 4 个事件差异，禁用三个清理键仍 4 个差异；43 项 consumer 相关回归通过。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.557.0`（4,719,104 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53073350231、标签 `v0.557.0` run 53073358566 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 
 ## v0.556.0（JetStream 消费者空切片、可选字段省略与 FilterSubject 回退，S193）
 
