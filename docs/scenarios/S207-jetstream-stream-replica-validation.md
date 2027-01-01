@@ -136,6 +136,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.570.0。
 - **覆盖**：S207A 正常创建；S207C2/CN/C6 三个 CREATE 副本探针；S207A 上 replicas=2/-1/6 三个 UPDATE 探针；UPDATE 后 INFO。
 - **未覆盖**：见上方边界；尤其不宣称集群复制流创建/运行、字段类型解码、pedantic 更新、服务器级 max replicas 配置、mirror/sources 运行期或 STREAM.UPDATE 其余字段完整替换已完成。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.570.0 原生 Windows `main` run 53142350162、标签 `v0.570.0` run 53142357294 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：单机模式下 CREATE 与 UPDATE 的副本数最大值、负值与 >1 校验现已与上游一致返回 10052/10133/10074 且不创建/不修改配置；修复前 5 个差异，回退到 v0.569.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。

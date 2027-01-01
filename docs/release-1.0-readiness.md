@@ -9,6 +9,7 @@
 - **缺口与实现**：上游 checkStreamCfgLocked 默认 num_replicas 0→1，>5→500/10052 `maximum replicas is 5`，<0→400/10133 `replicas count cannot be negative`；单机 addStream 与 configUpdateCheckLocked 拒绝 cfg.Replicas>1→500/10074 `replicas > 1 not supported in non-clustered mode`。候选创建路径已有 >5/<0 检查但缺少单机 >1；更新路径三项均缺。修复：CREATE 在完整校验与 0→1 归一化后新增单机 >1→10074（保持 S161V 等既有错误优先级）；UPDATE 在 S203 默认化后依次加入 >5、<0、>1 三项检查；成功路径其它默认化/合并未改。
 - **验证**：新增 websocket 官方差分 `stream_update_replica_validation_matches_reference_nats_server`（S207，1 normalized event）：S207A memory stream 正常创建；CREATE 探针 S207C2(2)、S207CN(-1)、S207C6(6)；UPDATE 探针 num_replicas=2/-1/6；比较错误码/文案与最终 INFO。修复前 5 个事件差异（S207C2_create、三个 UPDATE、S207A_info_after），CN/C6 CREATE 候选原本已匹配；用 v0.569.0 源码重跑重现同样 5 个差异；9 项 stream_update、3 项 mirror/source、S198、jetstream 20 项、S156/S157/S161/S162/S164/S165 创建配置校验回归与 clippy 通过。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.570.0`（4,737,536 字节）。
+- **托管CI**：`main` run 53142350162、标签 `v0.570.0` run 53142357294 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 - **边界**：仅单机、单账户 `$G`、memory stream 配置 API，无真实集群/复制流创建或运行；未验证集群模式下 replicas>1 的合法路径；未覆盖字段类型/JSON 解码、pedantic 更新、服务器级 max replicas 配置、mirror 流、sources 运行期、年0/负年份、偏移秒、超纳秒、typed async-nats 完整 StreamConfig 路径；STREAM.UPDATE 其余字段完整替换未实现；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
 ## v0.569.0 状态更新：JetStream STREAM.UPDATE 计数器流特性兼容校验（S206）

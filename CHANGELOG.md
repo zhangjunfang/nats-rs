@@ -9,6 +9,8 @@
 - **计数与构建**：Rust **616 passed / 0 failed**；参考差分 **450 passed / 0 failed，1096 normalized events**；207 场景 / 1035 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 nats-rs 0.570.0（4,737,536 字节）；证据 artifacts/verification/v0.570.0/native-windows/。
 - **边界**：仅单机 memory stream 配置 API、无真实集群/复制流创建或运行；未验证集群 replicas>1 合法路径、字段类型/JSON 解码、pedantic 更新、服务器级 max replicas 配置、mirror 流、sources 运行期、年0/负年份、偏移秒、超纳秒、typed async-nats 完整 StreamConfig 路径；STREAM.UPDATE 其余字段完整替换尚未实现；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；/varz.cpu 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
 
+- **托管CI核验**：v0.570.0 原生 Windows `main` run 53142350162、标签 `v0.570.0` run 53142357294 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S207 及全部 616 项测试。
+
 ## [0.569.0] - 2027-01-01
 
 - **JetStream STREAM.UPDATE 计数器流特性兼容校验（S206）**：上游 checkStreamCfgLocked 对 allow_msg_counter=true 校验 discard new、AllowMsgTTL、AllowMsgSchedules 与 retention=limits，错误为 500/10052 原文案；候选创建路径已有这些检查，但更新路径只检查 allow_msg_counter 不可变，不兼容更新会被接受。修复：UPDATE 在 counter 不可变检查之前，若 config.allow_msg_counter=true，依次拒绝 discard=new、allow_msg_ttl=true、allow_msg_schedules=true、retention!=limits；成功路径默认化/合并未改。

@@ -7,6 +7,7 @@
 
 - 新增 websocket 官方差分 `stream_update_replica_validation_matches_reference_nats_server`：S207A 正常创建；CREATE 探针 S207C2(2)→500/10074、S207CN(-1)→400/10133、S207C6(6)→500/10052；UPDATE 探针 num_replicas=2→500/10074、-1→400/10133、6→500/10052，UPDATE 后 INFO 保持 num_replicas=1。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 5 个差异，用 v0.569.0 源码重跑重现同样 5 个差异；9 项 stream_update、3 项 mirror/source、S198、jetstream 20 项、创建配置校验回归与 clippy 通过。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.570.0`（4,737,536 字节）；证据目录含 all-rust-tests（616 passed）、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53142350162、标签 `v0.570.0` run 53142357294 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 
 ## v0.569.0（JetStream STREAM.UPDATE 计数器流特性兼容校验，S206）
 
