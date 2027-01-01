@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.560.0] - 2027-01-01
+
+- **JetStream 消费者 opt_start_time 的 RFC3339Nano 规范化（S197）**：Go 将 `opt_start_time` 解码为 `time.Time` 后按 RFC3339Nano 编码：小数秒尾随零移除、零偏移写 `Z`、非零偏移保留；候选此前原样存储字符串。消费者解析移除 null 后解析 `opt_start_time`，保留偏移重新格式化写回；`pause_until` 继续使用 S196 的 UTC 转换；不改变时间点、起始序列或 metadata。
+- **验证**：新增 websocket 官方差分 `consumer_time_canonicalization_matches_reference_nats_server`（S197A `.123000000Z` → `.123Z`；S197B `+00:00` → `Z`；S197C `.120000000+08:00` → `.12+08:00`；S197D pause 转 UTC 对照；CREATE/INFO/LIST 的 opt_start_time、pause_until 与 metadata 均一致）；1 normalized event 与官方 nats-server v2.15.4 一致；修复前 7 个事件差异，禁用写回重现同样 7 个差异；46 项 consumer 回归通过。
+- **本机构建**：原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.560.0`（4,723,712 字节）；干净全量证据 `artifacts/verification/v0.560.0/native-windows/`。
+- **边界**：仅单机、memory stream、durable pull、无消息交付与指定时间字段；未验证年 0/负年份、偏移秒、超纳秒精度、更新携带 opt_start_time、暂停自然到期、重启/file/limits/集群/typed async-nats 完整路径；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
+
 ## [0.559.0] - 2027-01-01
 
 - **JetStream 消费者 pause_until 创建时 UTC 归一化（S196）**：上游 `normalizeConsumerConfig` 在 `PauseUntil != nil && Location() != time.UTC` 时将暂停时间替换为 UTC。候选创建解析此前保留请求原始偏移，导致 CREATE/INFO/LIST 的 `config.pause_until` 与参考不同。修复：在消费者解析移除 null 后，以 RFC3339 解析 `pause_until`，经 `js_time_utc_string` 写回 UTC；纳秒精度、截止瞬间、暂停状态与 `_nats.req.level` 计算均保持。

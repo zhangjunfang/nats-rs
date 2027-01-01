@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.559.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.560.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.560.0 状态更新：JetStream 消费者 opt_start_time 的 RFC3339Nano 规范化（S197）
+
+- **缺口与实现**：Go 将 `opt_start_time` 解码为 `time.Time`，编码时使用 RFC3339Nano：小数秒尾随零移除、零偏移写 `Z`、非零偏移保留；候选此前原样存储字符串，导致 CREATE/INFO/LIST 与参考不同。修复：消费者解析移除 null 后解析 `opt_start_time`，保留偏移重新格式化写回；`pause_until` 继续使用 S196 的 UTC 转换；不改变时间点、起始序列或 metadata。
+- **验证**：新增 websocket 官方差分 `consumer_time_canonicalization_matches_reference_nats_server`（S197）：A `2026-01-01T00:00:00.123000000Z` → `2026-01-01T00:00:00.123Z`；B `2026-01-01T00:00:00+00:00` → `2026-01-01T00:00:00Z`；C `2026-01-01T08:00:00.120000000+08:00` → `2026-01-01T08:00:00.12+08:00`；D 以 pause_until 转 UTC 作对照；CREATE/INFO/LIST 的 opt_start_time、pause_until 与 metadata 均一致。1 normalized event 与参考 nats-server v2.15.4 一致；修复前 7 个事件差异（A/B/C 创建与 INFO、LIST），临时禁用规范化写回重现同样 7 个差异；46 项 consumer 相关回归通过。
+- **边界**：仅单机、单账户 `$G`、memory stream、durable explicit-ACK pull、无消息交付、官方 async-nats 原始请求；未验证年 0/负年份、偏移秒、超过纳秒精度、更新携带 opt_start_time、by_start_time 与删除/过期组合、暂停自然到期、重启/file/limits/集群复制、typed async-nats 完整 Config 路径；其他 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.560.0`（4,723,712 字节）。
 
 ## v0.559.0 状态更新：JetStream 消费者 pause_until 创建时 UTC 归一化（S196）
 

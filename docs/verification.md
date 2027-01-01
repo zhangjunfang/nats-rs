@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.560.0（JetStream 消费者 opt_start_time 的 RFC3339Nano 规范化，S197）
+
+- 新增 websocket 官方差分 `consumer_time_canonicalization_matches_reference_nats_server`：A 尾随零+Z、B 零偏移、C 非零偏移+尾随零、D pause UTC 对照；CREATE/INFO/LIST 的 opt_start_time、pause_until 与 metadata 均应与 Go time.Time 输出一致。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 7 个事件差异，禁用写回重现同样 7 个差异；46 项 consumer 相关回归通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.560.0`（4,723,712 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+
 ## v0.559.0（JetStream 消费者 pause_until 创建时 UTC 归一化，S196）
 
 - 新增 websocket 官方差分 `consumer_pause_utc_normalization_matches_reference_nats_server`：A +08:00 偏移、B -08:00 偏移、C +08:00 带纳秒，CREATE/INFO/LIST 的 pause_until 均应为 UTC 同一瞬间并保留精度，metadata req.level=1。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 7 个事件差异，禁用 UTC 写回重现同样 7 个差异；45 项 consumer 相关回归通过。

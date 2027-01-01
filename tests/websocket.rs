@@ -41065,6 +41065,287 @@ async fn consumer_pause_utc_normalization_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s197_consumer_response_view(value: &Value) -> Value {
+    let mut view = s195_consumer_response_view(value);
+    if let Some(object) = view.as_object_mut() {
+        object.insert(
+            "opt_start_time_present".to_owned(),
+            json!(value["config"].get("opt_start_time").is_some()),
+        );
+        object.insert(
+            "opt_start_time".to_owned(),
+            value["config"]["opt_start_time"].clone(),
+        );
+    }
+    view
+}
+
+async fn s197_consumer_create(client: &async_nats::Client, name: &str, config: Value) -> Value {
+    let payload = json!({"stream_name": "S197", "config": config}).to_string();
+    let response = client
+        .request(
+            format!("$JS.API.CONSUMER.CREATE.S197.{name}"),
+            Bytes::from(payload),
+        )
+        .await
+        .expect("official async-nats S197 consumer create");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    s197_consumer_response_view(&value)
+}
+
+async fn s197_consumer_info(client: &async_nats::Client, name: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.CONSUMER.INFO.S197.{name}"), Bytes::new())
+        .await
+        .expect("official async-nats S197 consumer info");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    s197_consumer_response_view(&value)
+}
+
+async fn s197_consumer_list(client: &async_nats::Client) -> Value {
+    let response = client
+        .request("$JS.API.CONSUMER.LIST.S197", Bytes::new())
+        .await
+        .expect("official async-nats S197 consumer list");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    let consumers: Vec<Value> = value["consumers"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| {
+                    json!({
+                        "name": item["name"],
+                        "opt_start_time": item["config"]["opt_start_time"],
+                        "pause_until": item["config"]["pause_until"],
+                        "metadata": s195_metadata_value(&item["config"]),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "error_code": value["error"]["code"],
+        "total": value["total"],
+        "consumers": consumers,
+    })
+}
+
+async fn s197_consumer_time_canonicalization_scenario(
+    tcp_port: u16,
+    _monitor_port: u16,
+) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s197-consumer-time-canonicalization")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S197 client connects");
+    let mut event = serde_json::Map::new();
+
+    event.insert(
+        "stream".to_owned(),
+        s180_raw_outcome(
+            &client,
+            "$JS.API.STREAM.CREATE.S197",
+            r#"{"name":"S197","subjects":["s197.data.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+
+    // A: RFC3339Nano removes trailing fractional zeroes from opt_start_time.
+    event.insert(
+        "a_create".to_owned(),
+        s197_consumer_create(
+            &client,
+            "C197A",
+            json!({
+                "durable_name": "C197A",
+                "filter_subject": "s197.data.>",
+                "ack_policy": "explicit",
+                "deliver_policy": "by_start_time",
+                "opt_start_time": "2026-01-01T00:00:00.123000000Z"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "a_info".to_owned(),
+        s197_consumer_info(&client, "C197A").await,
+    );
+
+    // B: a zero offset is rendered as Z.
+    event.insert(
+        "b_create".to_owned(),
+        s197_consumer_create(
+            &client,
+            "C197B",
+            json!({
+                "durable_name": "C197B",
+                "filter_subject": "s197.data.>",
+                "ack_policy": "explicit",
+                "deliver_policy": "by_start_time",
+                "opt_start_time": "2026-01-01T00:00:00+00:00"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "b_info".to_owned(),
+        s197_consumer_info(&client, "C197B").await,
+    );
+
+    // C: a non-zero offset is preserved while trailing fractional zeroes are
+    // trimmed.
+    event.insert(
+        "c_create".to_owned(),
+        s197_consumer_create(
+            &client,
+            "C197C",
+            json!({
+                "durable_name": "C197C",
+                "filter_subject": "s197.data.>",
+                "ack_policy": "explicit",
+                "deliver_policy": "by_start_time",
+                "opt_start_time": "2026-01-01T08:00:00.120000000+08:00"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "c_info".to_owned(),
+        s197_consumer_info(&client, "C197C").await,
+    );
+
+    // D: pause_until is normalized to UTC and also trims trailing fractional
+    // zeroes.
+    event.insert(
+        "d_create".to_owned(),
+        s197_consumer_create(
+            &client,
+            "C197D",
+            json!({
+                "durable_name": "C197D",
+                "filter_subject": "s197.data.>",
+                "ack_policy": "explicit",
+                "pause_until": "2099-01-01T08:00:00.123000000+08:00"
+            }),
+        )
+        .await,
+    );
+    event.insert(
+        "d_info".to_owned(),
+        s197_consumer_info(&client, "C197D").await,
+    );
+    event.insert("list".to_owned(), s197_consumer_list(&client).await);
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consumer_time_canonicalization_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-consumer-time-canonical-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S197 consumer time canonicalization server");
+    let candidate_events = s197_consumer_time_canonicalization_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S197 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S197");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events = s197_consumer_time_canonicalization_scenario(
+            reference_tcp_port,
+            reference_monitor_port,
+        )
+        .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S197 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate consumer time canonicalization differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S197 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({

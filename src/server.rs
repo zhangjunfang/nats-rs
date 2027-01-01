@@ -8972,6 +8972,22 @@ fn js_parse_consumer_config_with_limits(
     {
         config.insert("pause_until".into(), Value::String(utc));
     }
+    // Go decodes OptStartTime into time.Time and marshals it again with
+    // RFC3339Nano semantics: trailing fractional zeroes are removed and a zero
+    // offset is rendered as Z, while a non-zero offset is preserved.
+    let opt_start_time = config
+        .get("opt_start_time")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if let Some(opt_start_time) = opt_start_time
+        && let Ok(deadline) = time::OffsetDateTime::parse(
+            &opt_start_time,
+            &time::format_description::well_known::Rfc3339,
+        )
+        && let Ok(canonical) = deadline.format(&time::format_description::well_known::Rfc3339)
+    {
+        config.insert("opt_start_time".into(), Value::String(canonical));
+    }
     if config.get("priority_policy").and_then(Value::as_str) == Some("none") {
         config.remove("priority_policy");
     }

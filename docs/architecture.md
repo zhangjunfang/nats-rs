@@ -1,4 +1,4 @@
-# 架构与并发模型（v0.559.0）
+# 架构与并发模型（v0.560.0）
 
 > 上一补丁为 v0.483.1（S120/S110 测试稳定性）：S120 消息发布间隔 100ms 确保 Windows 时间戳递增；S110 等待 JetStream publish ack 后再删除消息。仅测试稳定性，生产代码与计数不变。
 > 当前补丁为 v0.500.1（CI 测试稳定性）：参考差分测试 `connect_with_timeout` 由 8s 扩大到 30s，避免文件存储重启在负载较高的 Windows runner 上就绪超时（v0.500.0 main run 52679104649 的 S223 失败）；生产代码与计数不变。
@@ -7,7 +7,7 @@
 > 上一补丁为 v0.505.2（S133/rate-limit 测试稳定性）：在 v0.505.1 基础上扩大 `rate_limit_reserved_message_is_persisted_for_restart` 的首次交付等待 8s→30s、持久化轮询 10s→30s；生产代码、事件内容与计数不变。
 > 上一补丁为 v0.505.1（S133 测试稳定性）：在记录 S133 `final_pbo` 前有限轮询 CONSUMER.INFO（10s、20ms）直到 `ack_floor_consumer_seq=5`、`num_ack_pending=0` 等最终状态，消除官方 reference ACK 处理与快照竞态；生产代码、事件内容与计数不变。
 > 当前补丁为 v0.517.1（S66 测试稳定性）：S66 `connz_sort_subscriptions_detail_and_filters` 场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，避免 UNSUB 与 close 竞态导致 closed 记录 subscriptions 0/3 差异；生产代码、事件内容与计数不变。
-> 当前增量为 v0.559.0（S196）：修复消费者创建时 `pause_until` 带时区偏移未转 UTC 的差异。上游 `normalizeConsumerConfig` 将非 UTC 的 `PauseUntil` 替换为 UTC；候选在消费者解析完成 null 清理后以 RFC3339 解析并写回 UTC 字符串，保留纳秒精度且不改变截止瞬间、暂停状态或 metadata 级别。S196A `+08:00`、B `-08:00`、C `+08:00` 带纳秒，CREATE/INFO/LIST 的 `pause_until` 与 metadata 均按 UTC 比较；修复前 7 个事件差异，禁用 UTC 写回重现同样 7 个差异；45 consumer 回归通过。该增量仅消费者时间字段局部，不代表完整 JetStream 或 1.0。
+> 当前增量为 v0.560.0（S197）：修复消费者 `opt_start_time` 未按 Go `time.Time` 的 RFC3339Nano 规则重写的问题。候选在解析移除 null 后对 `opt_start_time` 保留偏移地重新格式化：移除小数秒尾随零、零偏移输出 `Z`、保留非零偏移；`pause_until` 仍使用 S196 的 UTC 转换。S197A `.123000000Z`→`.123Z`、B `+00:00`→`Z`、C `.120000000+08:00`→`.12+08:00`、D pause 对照；CREATE/INFO/LIST 的 opt/pause/metadata 一致。修复前 7 个事件差异，禁用写回重现同样 7 个差异；46 consumer 回归通过。该增量仅消费者时间表示局部，不代表完整 JetStream 或 1.0。
 > 当前增量为 v0.554.0（S191）：修复 legacy ephemeral consumer 自动命名与配置投影。无 subject 名、无 durable、无 config.name 的 `$JS.API.CONSUMER.CREATE.<stream>` 现在由 `js_create_consumer_name()` 生成 8 字符 base62（随机 22 字符 NUID 形状输入→SHA-256 前 8 字节→base62），碰撞时循环重试；不再使用 `ephemeral_{counter}`。上游 `newConsumer` 在命名前复制 `o.cfg=*config`，所以顶层 `name` 是生成名而 `config.name` 为空并 omitempty 省略；候选识别 `api_legacy_ephemeral && api_consumer_name.is_none()` 且 config.name 为空/缺失的自动命名路径，并移除 `config.name`。显式名称、durable 与新式路由不变。
 > 当前增量为 v0.553.0（S190）：修复 JetStream `deliver_policy=by_start_time` 的 filter 起始序列前推。先按 `GetSeqFromTime` 找到时间起点；对每个 filter 取全流最早匹配 seq，仅当 `first >= sseq && first < nseq` 时更新 `nseq`（初值 LastSeq），最终仅 `nseq > sseq && nseq < LastSeq` 时令 `sseq=nseq`。首匹配恰为 LastSeq、最早匹配早于 sseq、无匹配或 start 晚于全部消息均不前推；多 filter 取合格最小值。其余 deliver policy 分支不变；CONSUMER.INFO 从该起点投影。
 > 当前增量为 v0.552.0（S189）：修复 JetStream `deliver_policy=last` 在带 filter 且当前无匹配消息时的起始序列。`js_select_starting_sequence` 的 `last` 分支当匹配消息为空不再使用 `last_seq`，改为 `first_seq.max(1)`（空流为 1），对齐上游 `selectStartingSeqNo` 中 `sseq=0` 随后钳制到 `FirstSeq` 的规则；`new`、`last_per_subject`、by_start 分支不变。新增官方差分覆盖 last（有/无匹配）、new、last_per_subject 的 CONSUMER.INFO 与拉取/ACK；其余边界见 S189 文档。
