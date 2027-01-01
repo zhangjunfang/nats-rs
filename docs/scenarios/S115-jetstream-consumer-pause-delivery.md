@@ -137,7 +137,7 @@ sequenceDiagram
 - **1 个 normalized event** 与官方 nats-server v2.15.4 全部一致；
   S114 pause API/Info 回归通过。
 - **v0.572.1 测试稳定性**：v0.572.0 标签 CI run 53155909368 在 S115 失败（参考端 pause 到期后 60s 内未恢复交付：pull_later 408、push_later 空，候选已交付）；同提交 main CI run 53155901656 成功。参考端 `updatePauseState` 的一次性暂停定时器若在墙钟截止前触发，交付循环仍判定 paused 且不会重设定时器。测试在暂停抑制断言后轮询 INFO 直到 `paused` 非 true，再各发布一条 wake 消息触发交付循环；仍覆盖暂停期间不交付与到期后交付 pull-one/push-one，但不单独断言无外部信号的纯定时唤醒。定向连续 3 次通过（约 10.7s/次）；无生产代码变更。
-- **托管CI核验（v0.572.1）**：待补（提交后回填 run ID）。
+- **托管CI核验（v0.572.1）**：v0.572.1 原生 Windows `main` run 53159482437、标签 `v0.572.1` run 53159490941 均 completed successfully（未使用 WSL/Kiri）。
 - **托管CI核验**：原生 Windows `main` run 52541734861、标签 `v0.478.0` run 52541745845 均 `completed successfully`（无 WSL/Kiri）。
 
 ## 7. 边界

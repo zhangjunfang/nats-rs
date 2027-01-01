@@ -160,6 +160,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.572.0。
 - **覆盖**：S209A 九个 pedantic UPDATE 探针（合法 max_msgs=10、五个越界限制、默认 duplicate_window、republish 空源与 implicit republish）的 UPDATE 响应与最终 INFO。
 - **未覆盖**：见上方边界；尤其不宣称 pedantic duplicate 服务器限制、marker TTL/TTL/rollup、message schedules、sealed、mirror pedantic、字段类型/JSON 解码或 STREAM.UPDATE 其余字段完整替换已完成。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.572.0 原生 Windows `main` run 53155901656 成功；标签 `v0.572.0` run 53155909368 在既有 S115 暂停测试失败（参考端 pull_later 408、push_later 空，候选已交付）。v0.572.1 测试稳定性补丁接替：`main` run 53159482437、标签 `v0.572.1` run 53159490941 均成功（无 WSL/Kiri）。
 
 - **结论**：STREAM.UPDATE 的 pedantic 标志分离、五个数值限制越界、默认 duplicate_window 与 republish pedantic 分支现已与上游一致；修复前 10 个差异，回退到 v0.571.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。

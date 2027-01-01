@@ -8,6 +8,8 @@
 - **计数与构建**：定向连续 3 次通过（约 10.7s/次）；Rust **618 passed / 0 failed**；参考差分 **452 passed / 0 failed，1098 normalized events**；209 场景 / 1045 图；release 二进制 `nats-rs 0.572.1`（4,747,776 字节）；证据 `artifacts/verification/v0.572.1/native-windows/`。
 - **边界**：本版本仅调整测试等待与 wake 信号，不改变 S209 的 pedantic 语义边界或任何 JetStream/P0/Connz/TLS/JWT/operator 缺口；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
+- **托管CI核验**：v0.572.1 原生 Windows `main` run 53159482437、标签 `v0.572.1` run 53159490941 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S115 加固及全部 618 项测试。
+
 ## [0.572.0] - 2027-01-01
 
 - **JetStream STREAM.UPDATE pedantic 模式（S209）**：上游 StreamConfigRequest 将顶层 pedantic 与 StreamConfig 分离，以 ncfg.Pedantic 调用 checkStreamCfg；pedantic 下五个限制 <-1 → 400/10157 原文案、缺省 duplicate_window 且 max_age 在 (0,2m) 且无 mirror/sources → 400/10157、republish 空源/implicit republish → 400/10157；候选更新路径此前忽略该标志并把它合并进 config。修复：UPDATE 解析 update_pedantic、合并跳过 pedantic；按上游顺序检查五个限制；在 duplicate_window 默认分支加入 pedantic max_age 检查；对象校验传入 update_pedantic。非 pedantic 路径未改。

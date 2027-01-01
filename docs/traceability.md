@@ -1056,6 +1056,7 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 - **原因**：v0.572.0 标签 CI run 53155909368 在既有 S115 差分失败（参考端 pull_later 408、push_later 空，候选已交付）；同提交 main CI run 53155901656 成功，属参考端暂停定时器与墙钟比较的时序竞态。
 - **补丁**：S115 测试在暂停期间无交付断言后轮询 P1/C1 的 CONSUMER.INFO 直到 paused 非 true，再向两个 filter 发布 wake 消息触发交付循环；保留暂停抑制与到期后交付 pull-one/push-one 的断言。无生产代码/协议语义变更。
 - **验证**：定向连续 3 次通过（约 10.7s/次）；全量仍 618 passed、参考 452/1098、209 场景/1045 图。
+- **托管CI**：`main` run 53159482437、标签 `v0.572.1` run 53159490941 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 
 ### S209
 
@@ -3888,4 +3889,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.572.1`；Rust 总 **618 passed / 0 failed**；参考差分 **452 passed / 0 failed，1098 normalized events**（raw3 + official async-nats 449，S40–S325、S47–S209）；209 场景 / 1045 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。
+- **当前验证基线**：`nats-rs 0.572.1`；Rust 总 **618 passed / 0 failed**；参考差分 **452 passed / 0 failed，1098 normalized events**（raw3 + official async-nats 449，S40–S325、S47–S209）；209 场景 / 1045 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53159482437 与标签 `v0.572.1` run 53159490941 均成功（原生 Windows runner，无 WSL/Kiri）；

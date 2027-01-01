@@ -15,4 +15,4 @@ Test change: in tests/websocket.rs, s115_pause_delivery_scenario polls CONSUMER.
 validation: targeted S115 differential passed 3 consecutive runs at about 10.7s each.
 scenario documents: 209 scenarios / 1045 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.572.1 size 4747776 bytes
-hosted CI: pending
+hosted CI: main run 53159482437 and tag v0.572.1 run 53159490941 both success; native Windows runner, no WSL/Kiri

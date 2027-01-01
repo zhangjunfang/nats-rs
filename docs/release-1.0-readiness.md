@@ -10,6 +10,7 @@
 - **补丁内容**：S115 测试在 150ms 暂停抑制断言后轮询 P1/C1 的 `CONSUMER.INFO` 直到 `paused` 非 true，再向 `s115.in.push`/`s115.in.pull` 各发布一条 wake 消息触发交付循环；保留“暂停期间不交付、到期后 push 与 pull 均恢复交付 pull-one/push-one”的断言；生产代码、协议语义、事件内容与计数不变。
 - **验证**：定向连续 3 次通过（每次约 10.7s）；全量仍为 Rust **618 passed / 0 failed**、参考差分 **452 passed / 0 failed，1098 normalized events**、**209 场景 / 1045 图**。
 - **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.572.1`（4,747,776 字节）。
+- **托管CI**：`main` run 53159482437、标签 `v0.572.1` run 53159490941 均 completed successfully（原生 Windows runner，无 WSL/Kiri）。
 
 ## v0.572.0 状态更新：JetStream STREAM.UPDATE pedantic 模式（S209）
 
