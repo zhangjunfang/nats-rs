@@ -9012,6 +9012,7 @@ fn js_parse_consumer_config_with_limits(
             }
         }
     }
+    let required_level = js_consumer_required_api_level(&config);
     let metadata = config
         .entry("metadata".to_owned())
         .or_insert_with(|| serde_json::json!({}));
@@ -9020,7 +9021,10 @@ fn js_parse_consumer_config_with_limits(
     }
     if let Some(metadata) = metadata.as_object_mut() {
         metadata.insert("_nats.level".into(), Value::String("5".into()));
-        metadata.insert("_nats.req.level".into(), Value::String("0".into()));
+        metadata.insert(
+            "_nats.req.level".into(),
+            Value::String(required_level.to_string()),
+        );
         metadata.insert(
             "_nats.ver".into(),
             Value::String(TARGET_NATS_VERSION.to_owned()),
@@ -9415,6 +9419,60 @@ struct JsStartingSelection {
     skip_resume: u64,
 }
 
+fn js_consumer_required_api_level(config: &serde_json::Map<String, Value>) -> u8 {
+    let mut required = 0u8;
+    let zero = time::Date::from_calendar_date(1, time::Month::January, 1)
+        .expect("year 1 is a valid calendar date")
+        .midnight()
+        .assume_utc();
+    let has_pause = config
+        .get("pause_until")
+        .and_then(Value::as_str)
+        .and_then(|value| {
+            time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).ok()
+        })
+        .is_some_and(|deadline| deadline != zero);
+    if has_pause {
+        required = required.max(1);
+    }
+    let priority_policy = config
+        .get("priority_policy")
+        .and_then(Value::as_str)
+        .unwrap_or("none");
+    let has_priority_timeout = config
+        .get("priority_timeout")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        != 0;
+    let has_priority_groups = config
+        .get("priority_groups")
+        .and_then(Value::as_array)
+        .is_some_and(|groups| !groups.is_empty());
+    if priority_policy != "none" || has_priority_timeout || has_priority_groups {
+        required = required.max(1);
+    }
+    if config.get("ack_policy").and_then(Value::as_str) == Some("flow_control") {
+        required = required.max(4);
+    }
+    required
+}
+
+fn js_set_consumer_static_metadata(config: &mut serde_json::Map<String, Value>) {
+    let required = js_consumer_required_api_level(config);
+    let metadata = config
+        .entry("metadata".to_owned())
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    if !metadata.is_object() {
+        *metadata = Value::Object(serde_json::Map::new());
+    }
+    if let Some(metadata) = metadata.as_object_mut() {
+        metadata.insert(
+            "_nats.req.level".to_owned(),
+            Value::String(required.to_string()),
+        );
+    }
+}
+
 fn js_consumer_filter_subjects(config: &Value) -> Vec<String> {
     let mut filters: Vec<String> = config
         .get("filter_subjects")
@@ -9731,9 +9789,15 @@ fn js_consumer_list_item(stream: &JsStream, stream_name: &str, consumer: &JsCons
         object.remove("type");
     }
     if let Some(config) = item.get_mut("config").and_then(Value::as_object_mut) {
+        let required_level = config
+            .get("metadata")
+            .and_then(Value::as_object)
+            .and_then(|metadata| metadata.get("_nats.req.level"))
+            .cloned()
+            .unwrap_or_else(|| Value::String("0".to_owned()));
         config.insert(
             "metadata".into(),
-            serde_json::json!({"_nats.req.level": "0"}),
+            serde_json::json!({"_nats.req.level": required_level}),
         );
     }
     item
@@ -9931,6 +9995,9 @@ fn js_apply_consumer_update(
             }
         }
         consumer.filter_subjects = new_filters;
+    }
+    if let Some(config) = consumer.config.as_object_mut() {
+        js_set_consumer_static_metadata(config);
     }
     Ok(())
 }
@@ -13403,6 +13470,7 @@ fn handle_js_api(
                     config.remove("pause_until");
                 }
             }
+            js_set_consumer_static_metadata(config);
         }
         consumer.pause_woken = false;
         let now = time::OffsetDateTime::now_utc();

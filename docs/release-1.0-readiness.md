@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.557.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.558.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.558.0 状态更新：JetStream 消费者 API level 静态元数据与 pause/update/LIST 投影（S195）
+
+- **缺口与实现**：上游 `setStaticConsumerMetadata` 按特性计算 `config.metadata._nats.req.level`：非零 `pause_until`、任意 priority policy/pinned TTL/priority group → 1；`ack_policy=flow_control` → 4；否则 0。候选此前在创建与启动路径固定写 0，`CONSUMER.LIST` 再次固定 0；PAUSE 接口与更新路径也未维护级别。修复：新增 `js_consumer_required_api_level` 计算有效级别；创建解析写入该值；LIST 从存储 metadata 读取并继续过滤动态字段；PAUSE 更新后重算；消费者更新应用字段后重算并保留已有暂停。
+- **验证**：新增 websocket 官方差分 `consumer_api_level_metadata_matches_reference_nats_server`（S195）：A 普通显式 ACK pull 为 0；B 创建时 `pause_until=2099-01-01T00:00:00Z` 为 1；C `priority_policy=overflow` + `priority_groups=["g1"]` 为 1；D `ack_policy=flow_control` push 为 4；E PAUSE 暂停后 INFO 为 1、恢复后为 0；F 暂停后更新保留已有暂停并保持 1；最终 CONSUMER.LIST 对 6 个消费者只比较持久化 `_nats.req.level`。1 normalized event 与参考 nats-server v2.15.4 一致；修复前 10 个事件差异（B/C/D 创建与 INFO、E 暂停后 INFO、F 更新与 INFO、LIST），强制 helper 返回 0 重现同样 10 个差异；44 项 consumer 相关回归通过。
+- **边界**：仅单机、单账户 `$G`、memory stream、durable pull（flow_control 为 push）、无消息交付、官方 async-nats 原始请求；未验证带时区偏移的 pause 时间、暂停定时器自然到期后的 metadata、priority 运行期 pin、其他资产类型的 version metadata、动态字段与持久化快照的分离、重启/file/limits/集群复制、typed async-nats 完整 Config 路径；其他 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.558.0`（4,722,176 字节）。
 
 ## v0.557.0 状态更新：JetStream 消费者 opt_start_seq/direct/sourcing 零值省略与 action=create 幂等（S194）
 

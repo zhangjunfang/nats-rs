@@ -3,6 +3,11 @@
 验证日期：2026-12-30（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.558.0（JetStream 消费者 API level 静态元数据与 pause/update/LIST 投影，S195）
+
+- 新增 websocket 官方差分 `consumer_api_level_metadata_matches_reference_nats_server`：A 普通消费者 `_nats.req.level=0`；B pause 创建为 1；C priority 为 1；D `ack_policy=flow_control` 为 4；E PAUSE/恢复后分别为 1/0；F 暂停后更新保留既有 pause 并保持 1；CONSUMER.LIST 仅输出持久化 req.level。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 10 个事件差异，强制 helper 返回 0 重现同样 10 个差异；44 项 consumer 相关回归通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.558.0`（4,722,176 字节）；证据目录含 all-rust-tests、fmt、clippy、release-build、native-environment。
+
 ## v0.557.0（JetStream 消费者 opt_start_seq/direct/sourcing 零值省略与 action=create 幂等，S194）
 
 - 新增 websocket 官方差分 `consumer_explicit_zero_omitempty_matches_reference_nats_server`：S194A 携带显式 `opt_start_seq:0`/`direct:false`/`sourcing:false` 的 `action=create` 应幂等成功（候选修复前 400/10148），`action=update` 不应误报不可变开始序列修改（候选修复前 400/10003）；S194B 以三者 `null` 创建与 INFO 投影应省略字段（候选修复前保留 null）。1 normalized event 与官方 nats-server v2.15.4 一致；修复前 4 个事件差异，禁用三个清理键仍 4 个差异；43 项 consumer 相关回归通过。
