@@ -1,8 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2026-12-30（Asia/Shanghai）
-评估基线：`nats-rs v0.568.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.569.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
+
+## v0.569.0 状态更新：JetStream STREAM.UPDATE 计数器流特性兼容校验（S206）
+
+- **缺口与实现**：上游 checkStreamCfgLocked 对 allow_msg_counter=true 校验 discard new、AllowMsgTTL、AllowMsgSchedules 与 retention=limits，错误为 500/10052 原文案；候选创建路径已有这些检查，但更新路径只检查 allow_msg_counter 不可变，不兼容更新会被接受。修复：UPDATE 在 counter 不可变检查之前，若 config.allow_msg_counter=true，依次拒绝 discard=new、allow_msg_ttl=true、allow_msg_schedules=true、retention!=limits；成功路径默认化/合并未改。
+- **验证**：新增 websocket 官方差分 `stream_update_counter_compatibility_matches_reference_nats_server`（S206，1 normalized event）：创建四个 memory 计数器流 S206A-D；UPDATE 分别携带 discard=new、allow_msg_ttl=true、allow_msg_schedules=true、retention=interest，均与上游一致返回 500/10052 且 INFO 保持原配置。修复前 8 个事件差异（四个 UPDATE 与四个 INFO after），用 v0.568.0 源码重跑重现同样 8 个差异；8 项 stream_update、3 项 mirror/source、S198、jetstream 20 项与 clippy 通过。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.569.0`（4,737,024 字节）。
+- **边界**：仅单机、单账户 `$G`、memory stream 配置 API，无消息、无消费者、无 file 数据写入或重启恢复；仅验证计数器兼容性四个错误探针；未覆盖计数器发布算术/消息状态、allow_msg_counter 设置变更、TTL/schedules 运行期、marker 运行期、mirror 流、pedantic 更新、字段类型/JSON 解码、服务器级 duplicate 限制、sources 运行期、年0/负年份、偏移秒、超纳秒、集群复制、typed async-nats 完整 StreamConfig 路径；STREAM.UPDATE 其余字段完整替换未实现；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
 ## v0.568.0 状态更新：JetStream STREAM.UPDATE 时间字段边界校验（S205）
 

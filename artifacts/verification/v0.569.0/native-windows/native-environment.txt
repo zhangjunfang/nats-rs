@@ -1,0 +1,17 @@
+native Windows; no WSL/Kiri
+date: 2027-01-01 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.569.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s221-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 615 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket173 main0)
+reference differential: 449 passed / 0 failed, 1095 normalized events (official async-nats 446 + raw3)
+v0.569.0 scope: S206 stream update counter compatibility.
+S206: checkStreamCfgLocked with cfg.AllowMsgCounter rejects DiscardNew, AllowMsgTTL, AllowMsgSchedules and retention other than limits with the upstream 500/10052 messages before configUpdateCheckLocked and save; configUpdateCheckLocked separately rejects counter setting changes. The candidate create path had the compatibility checks but the update path only checked the counter setting immutability. Add the four compatibility checks for config.allow_msg_counter true before the immutability check; successful update defaults/merge from S201-S205 unchanged.
+S206 test: stream_update_counter_compatibility_matches_reference_nats_server (official async-nats 0.53.0; raw UPDATE/INFO). Four memory counter streams S206A-D are created with allow_msg_counter true. Their updates keep allow_msg_counter true and add discard new, allow_msg_ttl true, allow_msg_schedules true, or retention interest. All four return matching 500/10052 errors and the INFO after each update keeps the original config. One normalized event matches; before the fix eight event keys differ (four UPDATE and four INFO after) and the creates/info-before match; rerunning against the v0.568.0 source reproduced the same eight differences. 8 stream_update tests, 3 stream mirror/source regressions, stream_source_time, the 20-test jetstream target and clippy pass.
+scenario documents: 206 scenarios / 1030 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.569.0 size 4737024 bytes
+hosted CI: pending

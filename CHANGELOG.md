@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.569.0] - 2027-01-01
+
+- **JetStream STREAM.UPDATE 计数器流特性兼容校验（S206）**：上游 checkStreamCfgLocked 对 allow_msg_counter=true 校验 discard new、AllowMsgTTL、AllowMsgSchedules 与 retention=limits，错误为 500/10052 原文案；候选创建路径已有这些检查，但更新路径只检查 allow_msg_counter 不可变，不兼容更新会被接受。修复：UPDATE 在 counter 不可变检查之前，若 config.allow_msg_counter=true，依次拒绝 discard=new、allow_msg_ttl=true、allow_msg_schedules=true、retention!=limits；成功路径默认化/合并未改。
+- **验证**：新增 websocket 官方差分 stream_update_counter_compatibility_matches_reference_nats_server（S206A-D 四个 memory 计数器流分别用 discard=new、allow_msg_ttl=true、allow_msg_schedules=true、retention=interest 的 UPDATE 探针；UPDATE+INFO）；1 normalized event 与官方一致；修复前 8 个差异，回退 v0.568.0 源码重现同样 8 个差异；8 项 stream_update、3 项 mirror/source、S198、jetstream 20 项与 clippy 通过。
+- **计数与构建**：Rust **615 passed / 0 failed**；参考差分 **449 passed / 0 failed，1095 normalized events**；206 场景 / 1030 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 nats-rs 0.569.0（4,737,024 字节）；证据 artifacts/verification/v0.569.0/native-windows/。
+- **边界**：仅单机 memory stream 配置 API、无消息/消费者、无 file 数据写入或重启；未覆盖计数器发布算术/消息状态、allow_msg_counter 设置变更、TTL/schedules 运行期、marker 运行期、mirror 流、pedantic 更新、字段类型/JSON 解码、服务器级 duplicate 限制、sources 运行期、年0/负年份、偏移秒、超纳秒、集群复制、typed async-nats 完整 StreamConfig 路径；STREAM.UPDATE 其余字段完整替换尚未实现；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；/varz.cpu 仍 0；不是完整 nats-server v2.15.4 1:1，1.0 未达到。
+
 ## [0.568.0] - 2027-01-01
 
 - **JetStream STREAM.UPDATE 时间字段边界校验（S205）**：上游 checkStreamCfgLocked 在保存前校验 max_age<0、max_age 非零小于 100ms、duplicate_window<0、duplicate_window>max_age、duplicate_window 0 到 100ms、subject_delete_marker_ttl<0，错误均为 500/10052 原文案且不修改配置；候选此前只保留 duplicate_window>0 且 <100ms 检查，其余非法值被接受并写入。修复：UPDATE 校验块新增 marker TTL 负值分支、max_age 负值与小于 100ms 检查、duplicate_window 负值与大于 max_age 检查，保留原有小于 100ms 检查；S201–S204 的默认化/合并成功路径未改。

@@ -43059,6 +43059,227 @@ async fn stream_update_invalid_time_windows_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s206_stream_view(value: &Value) -> Value {
+    let config = &value["config"];
+    json!({
+        "type": value["type"],
+        "error_present": value.get("error").is_some(),
+        "error_code": value["error"]["code"],
+        "error_err_code": value["error"]["err_code"],
+        "error_description": value["error"]["description"],
+        "config_present": value.get("config").is_some(),
+        "subjects": config["subjects"],
+        "storage": config["storage"],
+        "retention": config["retention"],
+        "discard": config["discard"],
+        "allow_msg_counter": config["allow_msg_counter"],
+        "allow_msg_ttl": config["allow_msg_ttl"],
+        "allow_msg_schedules": config["allow_msg_schedules"],
+        "allow_rollup_hdrs": config["allow_rollup_hdrs"],
+        "deny_purge": config["deny_purge"],
+        "max_msgs": config["max_msgs"],
+        "max_age": config["max_age"],
+        "duplicate_window": config["duplicate_window"],
+    })
+}
+
+async fn s206_stream_info(client: &async_nats::Client, name: &str) -> Value {
+    let response = client
+        .request(format!("$JS.API.STREAM.INFO.{name}"), Bytes::new())
+        .await
+        .expect("official async-nats S206 stream info");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    s206_stream_view(&value)
+}
+
+async fn s206_stream_update(client: &async_nats::Client, name: &str, payload: &str) -> Value {
+    let response = client
+        .request(
+            format!("$JS.API.STREAM.UPDATE.{name}"),
+            Bytes::from(payload.to_owned()),
+        )
+        .await
+        .expect("official async-nats S206 stream update");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    s206_stream_view(&value)
+}
+
+async fn s206_stream_update_counter_compatibility_scenario(
+    tcp_port: u16,
+    _monitor_port: u16,
+) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s206-stream-update-counter-compatibility")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S206 client connects");
+    let mut event = serde_json::Map::new();
+
+    for name in ["S206A", "S206B", "S206C", "S206D"] {
+        let subject = format!("{}.>", name.to_ascii_lowercase());
+        let create = format!(
+            r#"{{"name":"{name}","subjects":["{subject}"],"storage":"memory","allow_msg_counter":true}}"#
+        );
+        event.insert(
+            format!("{name}_create"),
+            s180_raw_outcome(&client, &format!("$JS.API.STREAM.CREATE.{name}"), &create).await,
+        );
+        event.insert(
+            format!("{name}_info_before"),
+            s206_stream_info(&client, name).await,
+        );
+    }
+
+    for (name, field) in [
+        ("S206A", r#""discard":"new""#),
+        ("S206B", r#""allow_msg_ttl":true"#),
+        ("S206C", r#""allow_msg_schedules":true"#),
+        ("S206D", r#""retention":"interest""#),
+    ] {
+        let subject = format!("{}.>", name.to_ascii_lowercase());
+        let update = format!(
+            r#"{{"name":"{name}","subjects":["{subject}"],"storage":"memory","allow_msg_counter":true,{field}}}"#
+        );
+        event.insert(
+            format!("{name}_update"),
+            s206_stream_update(&client, name, &update).await,
+        );
+        event.insert(
+            format!("{name}_info_after"),
+            s206_stream_info(&client, name).await,
+        );
+    }
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_update_counter_compatibility_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-update-counter-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S206 stream update counter compatibility server");
+    let candidate_events = s206_stream_update_counter_compatibility_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S206 event count");
+    for (name, key) in [
+        ("S206A", "S206A_create"),
+        ("S206B", "S206B_create"),
+        ("S206C", "S206C_create"),
+        ("S206D", "S206D_create"),
+    ] {
+        assert!(
+            candidate_events[0][key]["error_code"].is_null(),
+            "candidate {name} create should succeed: {}",
+            candidate_events[0][key]
+        );
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S206");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events = s206_stream_update_counter_compatibility_scenario(
+            reference_tcp_port,
+            reference_monitor_port,
+        )
+        .await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        for (name, key) in [
+            ("S206A", "S206A_create"),
+            ("S206B", "S206B_create"),
+            ("S206C", "S206C_create"),
+            ("S206D", "S206D_create"),
+        ] {
+            assert!(
+                reference_events[0][key]["error_code"].is_null(),
+                "reference {name} create should succeed: {}",
+                reference_events[0][key]
+            );
+        }
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S206 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.UPDATE counter compatibility differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S206 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({
