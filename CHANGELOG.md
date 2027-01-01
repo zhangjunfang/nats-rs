@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.579.0] - 2027-01-02
+
+- **JetStream STREAM.UPDATE 嵌套类型错误的原始字段拼写（S216）**：Go `encoding/json` 的 `UnmarshalTypeError.Field` 保留请求中的原始键拼写并逐层拼接嵌套路径与数组索引：`placement.Preferred/Cluster/Tags/Tags.0`、`subject_transform.Src/Dest`、`republish.Headers_Only/Src`、`consumer_limits.Max_Ack_Pending/Inactive_Threshold`、`metadata.Num`；错误均为 400/10025 且在保存前返回。候选 S214 解码阶段把嵌套已知键规范为小写，validator 错误文案固定使用规范路径，导致混合大小写嵌套类型错误文案不符（metadata 内部键此前因 map 保留原键而匹配）。修复：新增 `js_stream_config_field_path_display(raw_request, path)`——从原始有序请求按大小写不敏感匹配顶层键，再解析顶层原始 JSON 逐层按原始键拼写和数组索引遍历，返回原始显示路径，缺失时回退规范路径；validator 的 metadata/consumer_limits/placement/subject_transform/republish 字段与容器类型错误文案改用显示路径；语义处理仍使用规范键，S212–S215 行为不变。
+- **验证**：新增 websocket 官方差分 `stream_update_nested_type_error_spelling_matches_reference_nats_server`（S216，1 normalized event）：S216A 11 个 UPDATE 探针——u01 placement.Preferred=7、u02 placement.Cluster=7、u03 placement.Tags="x"、u04 placement.Tags=[1]、u05 subject_transform.Src=7、u06 Dest=7、u07 republish.Headers_Only="yes"、u08 republish.Src=7、u09 consumer_limits.Max_Ack_Pending="x"、u10 Inactive_Threshold="x"、u11 metadata.Num=1，与 final INFO。修复前 10 个事件差异（u01–u10；u11 与 final_info 原本匹配），用 v0.578.0 源码重跑重现同样 10 个差异；62 项 `stream_`（含 S155–S170、S201–S215）与 clippy 通过。
+- **计数与构建**：Rust **625 passed / 0 failed**；参考差分 **459 passed / 0 failed，1105 normalized events**（official async-nats 456 + raw3）；216 场景 / 1080 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.579.0`（4,766,208 字节）；证据 `artifacts/verification/v0.579.0/native-windows/`。
+- **边界**：仅单机、单账户 `$G`、memory stream 配置 API、默认 strict；仅验证 placement/subject_transform/republish/consumer_limits/metadata 的嵌套类型错误路径；mirror/sources 嵌套类型错误路径、对象容器顶层类型错误（如 Placement 为字符串）的混合大小写、仅大小写不同的重复键冲突顺序、非 strict 回退、转义/Unicode 键名、typed async-nats 完整 StreamConfig 路径、file/cluster/leaf/gateway 未覆盖；无消息发布/交付、消费者、重启恢复；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+
 ## [0.578.0] - 2027-01-02
 
 - **JetStream STREAM.UPDATE 非 strict 嵌套未知字段回退（S215）**：上游 `unmarshalRequest` 先 `DisallowUnknownFields`；失败且 `jetstream.strict == false` 时回退 `json.Unmarshal`。Go 标准解码忽略顶层及任意嵌套对象的未知字段，不写入 struct/响应 config，同时仍对已知字段做类型校验与大小写折叠；`metadata` 是 `map[string]string`（任意键合法），`consumer_limits` 的未知键也被跳过。候选 S212 非 strict 只过滤顶层未知键，S214 规范化嵌套已知键但保留未知嵌套键并保存。修复：共享解码器顶层只保留允许字段；`js_canonicalize_ascii_keys` 改为只插入允许结构体字段，`js_canonicalize_stream_config_nested`/`js_canonicalize_stream_source` 对 placement/subject_transform/republish/consumer_limits/mirror/sources 及 subject_transforms/external/consumer 子对象丢弃未知键；strict 模式仍通过 `js_stream_create_unknown_field(payload)` 扫描原始 payload，因此 400/10025 原始拼写与 S212–S214 行为不变。

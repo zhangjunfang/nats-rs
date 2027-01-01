@@ -4714,6 +4714,57 @@ fn js_stream_config_field_display(
         .unwrap_or_else(|| field.to_owned())
 }
 
+fn js_stream_config_field_path_display(
+    raw_request: Option<&JsOrderedJsonObject>,
+    path: &[&str],
+) -> String {
+    let fallback = path.join(".");
+    let Some(raw_request) = raw_request else {
+        return fallback;
+    };
+    let Some((first, rest)) = path.split_first() else {
+        return fallback;
+    };
+    let Some((top_key, top_raw)) = raw_request
+        .0
+        .iter()
+        .rev()
+        .find(|(name, _)| name.eq_ignore_ascii_case(first))
+    else {
+        return fallback;
+    };
+    let mut display = vec![top_key.clone()];
+    let Ok(mut current) = serde_json::from_str::<Value>(top_raw.get()) else {
+        return fallback;
+    };
+    for segment in rest {
+        match current {
+            Value::Object(map) => {
+                let Some((key, value)) = map
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(segment))
+                else {
+                    return fallback;
+                };
+                display.push(key.clone());
+                current = value.clone();
+            }
+            Value::Array(items) => {
+                let Ok(index) = segment.parse::<usize>() else {
+                    return fallback;
+                };
+                let Some(value) = items.get(index) else {
+                    return fallback;
+                };
+                display.push(index.to_string());
+                current = value.clone();
+            }
+            _ => return fallback,
+        }
+    }
+    display.join(".")
+}
+
 fn js_canonicalize_ascii_keys(map: &mut serde_json::Map<String, Value>, allowed: &[&'static str]) {
     let original = std::mem::take(map);
     for (key, value) in original {
@@ -5438,12 +5489,16 @@ fn js_validate_stream_create_config_fields(
                         Value::String(_) => {}
                         Value::Null => *element = Value::String(String::new()),
                         other => {
+                            let path = js_stream_config_field_path_display(
+                                raw_request,
+                                &["metadata", key.as_str()],
+                            );
                             return Err(js_error(
                                 kind,
                                 400,
                                 10025,
                                 &format!(
-                                    "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.metadata.{key} of type string",
+                                    "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.{path} of type string",
                                     js_json_go_kind(other)
                                 ),
                             ));
@@ -5452,12 +5507,13 @@ fn js_validate_stream_create_config_fields(
                 }
             }
             other => {
+                let path = js_stream_config_field_path_display(raw_request, &["metadata"]);
                 return Err(js_error(
                     kind,
                     400,
                     10025,
                     &format!(
-                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.metadata of type map[string]string",
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.{path} of type map[string]string",
                         js_json_go_kind(other)
                     ),
                 ));
@@ -5499,12 +5555,16 @@ fn js_validate_stream_create_config_fields(
                         } else {
                             js_json_go_kind(&value).to_owned()
                         };
+                        let path = js_stream_config_field_path_display(
+                            raw_request,
+                            &["consumer_limits", field],
+                        );
                         return Err(js_error(
                             kind,
                             400,
                             10025,
                             &format!(
-                                "invalid JSON: json: cannot unmarshal {described} into Go struct field StreamConfigRequest.consumer_limits.{field} of type {go_type}"
+                                "invalid JSON: json: cannot unmarshal {described} into Go struct field StreamConfigRequest.{path} of type {go_type}"
                             ),
                         ));
                     }
@@ -5514,12 +5574,13 @@ fn js_validate_stream_create_config_fields(
                 }
             }
             other => {
+                let path = js_stream_config_field_path_display(raw_request, &["consumer_limits"]);
                 return Err(js_error(
                     kind,
                     400,
                     10025,
                     &format!(
-                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.consumer_limits of type server.StreamConsumerLimits",
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.{path} of type server.StreamConsumerLimits",
                         js_json_go_kind(other)
                     ),
                 ));
@@ -5535,12 +5596,14 @@ fn js_validate_stream_create_config_fields(
                         if value.is_null() || value.is_string() {
                             continue;
                         }
+                        let path =
+                            js_stream_config_field_path_display(raw_request, &["placement", field]);
                         return Err(js_error(
                             kind,
                             400,
                             10025,
                             &format!(
-                                "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.placement.{field} of type string",
+                                "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.{path} of type string",
                                 js_json_go_kind(value)
                             ),
                         ));
@@ -5549,12 +5612,16 @@ fn js_validate_stream_create_config_fields(
                 if let Some(tags) = map.get("tags") {
                     if !tags.is_null() {
                         let Value::Array(items) = tags else {
+                            let path = js_stream_config_field_path_display(
+                                raw_request,
+                                &["placement", "tags"],
+                            );
                             return Err(js_error(
                                 kind,
                                 400,
                                 10025,
                                 &format!(
-                                    "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.placement.tags of type []string",
+                                    "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.{path} of type []string",
                                     js_json_go_kind(tags)
                                 ),
                             ));
@@ -5563,12 +5630,17 @@ fn js_validate_stream_create_config_fields(
                             if item.is_null() || item.is_string() {
                                 continue;
                             }
+                            let index_text = index.to_string();
+                            let path = js_stream_config_field_path_display(
+                                raw_request,
+                                &["placement", "tags", index_text.as_str()],
+                            );
                             return Err(js_error(
                                 kind,
                                 400,
                                 10025,
                                 &format!(
-                                    "invalid JSON: json: cannot unmarshal {} into StreamConfigRequest.placement.tags.{index} of type string",
+                                    "invalid JSON: json: cannot unmarshal {} into StreamConfigRequest.{path} of type string",
                                     js_json_go_kind(item)
                                 ),
                             ));
@@ -5584,12 +5656,13 @@ fn js_validate_stream_create_config_fields(
                 }
             }
             other => {
+                let path = js_stream_config_field_path_display(raw_request, &["placement"]);
                 return Err(js_error(
                     kind,
                     400,
                     10025,
                     &format!(
-                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.placement of type server.Placement",
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.{path} of type server.Placement",
                         js_json_go_kind(other)
                     ),
                 ));
@@ -5605,12 +5678,16 @@ fn js_validate_stream_create_config_fields(
                         if value.is_null() || value.is_string() {
                             continue;
                         }
+                        let path = js_stream_config_field_path_display(
+                            raw_request,
+                            &["subject_transform", field],
+                        );
                         return Err(js_error(
                             kind,
                             400,
                             10025,
                             &format!(
-                                "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.subject_transform.{field} of type string",
+                                "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.{path} of type string",
                                 js_json_go_kind(value)
                             ),
                         ));
@@ -5623,12 +5700,13 @@ fn js_validate_stream_create_config_fields(
                 }
             }
             other => {
+                let path = js_stream_config_field_path_display(raw_request, &["subject_transform"]);
                 return Err(js_error(
                     kind,
                     400,
                     10025,
                     &format!(
-                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.subject_transform of type server.SubjectTransformConfig",
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.{path} of type server.SubjectTransformConfig",
                         js_json_go_kind(other)
                     ),
                 ));
@@ -5656,12 +5734,14 @@ fn js_validate_stream_create_config_fields(
                         if accepted {
                             continue;
                         }
+                        let path =
+                            js_stream_config_field_path_display(raw_request, &["republish", field]);
                         return Err(js_error(
                             kind,
                             400,
                             10025,
                             &format!(
-                                "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.republish.{field} of type {go_type}",
+                                "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.{path} of type {go_type}",
                                 js_json_go_kind(value)
                             ),
                         ));
@@ -5678,12 +5758,13 @@ fn js_validate_stream_create_config_fields(
                 }
             }
             other => {
+                let path = js_stream_config_field_path_display(raw_request, &["republish"]);
                 return Err(js_error(
                     kind,
                     400,
                     10025,
                     &format!(
-                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.republish of type server.RePublish",
+                        "invalid JSON: json: cannot unmarshal {} into Go struct field StreamConfigRequest.{path} of type server.RePublish",
                         js_json_go_kind(other)
                     ),
                 ));

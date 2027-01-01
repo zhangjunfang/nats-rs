@@ -1,0 +1,19 @@
+native Windows; no WSL/Kiri
+date: 2027-01-02 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.579.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s232-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 625 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket183 main0)
+reference differential: 459 passed / 0 failed, 1105 normalized events (official async-nats 456 + raw3)
+v0.579.0 scope: S216 STREAM.UPDATE nested type errors preserve the original field spelling.
+S216 upstream basis: Go encoding/json UnmarshalTypeError.Field retains the original JSON key spelling at each nesting level and appends array indexes. Reference probes show placement.Preferred=7 -> StreamConfigRequest.placement.Preferred of type string; placement.Cluster -> placement.Cluster; placement.Tags string -> placement.Tags of type []string; placement.Tags=[1] -> placement.Tags.0 without the Go struct field prefix; subject_transform.Src/Dest -> subject_transform.Src/.Dest; republish.Headers_Only="yes" -> republish.Headers_Only of type bool; republish.Src -> republish.Src; consumer_limits.Max_Ack_Pending="x" -> Max_Ack_Pending of type int; Inactive_Threshold="x" -> Inactive_Threshold of type time.Duration; metadata.Num=1 -> metadata.Num of type string. All are 400/10025 and return before saving, leaving old config and INFO unchanged. The candidate through S215 canonicalized nested known keys to lowercase during decode and hardcoded canonical lowercase paths in validator errors, so mixed-case nested type error paths differed; metadata inner keys already matched because the map keys were never canonicalized.
+S216 implementation: added js_stream_config_field_path_display(raw_request, path). It matches the top-level key case-insensitively from the ordered raw request, parses the top-level raw JSON, then walks nested objects by original key spelling and arrays by numeric index, returning a dotted original display path and falling back to the canonical path when traversal fails. Validator error messages for metadata, consumer_limits, placement, subject_transform and republish field and container types now use this display path. Semantic handling still uses canonical keys, and boundary/defaulting/S212-S215 behavior is unchanged.
+S216 test: official async-nats differential stream_update_nested_type_error_spelling_matches_reference_nats_server, one normalized event. S216A records eleven UPDATE probes: u01 placement.Preferred=7, u02 placement.Cluster=7, u03 placement.Tags="x", u04 placement.Tags=[1], u05 subject_transform.Src=7, u06 Dest=7, u07 republish.Headers_Only="yes", u08 republish.Src=7, u09 consumer_limits.Max_Ack_Pending="x", u10 Inactive_Threshold="x", u11 metadata.Num=1, and final INFO. The projection compares UPDATE error fields and final INFO; error probes leave old config unchanged.
+S216 sensitivity: before the fix 10 event keys differ (u01-u10); u11_metadata_number and final_info already matched. Rerunning against the v0.578.0 HEAD source reproduces the same 10 differences. Restored source passes S216, all 62 stream_ websocket tests (including S155-S170 and S201-S215) and clippy.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.579.0 size 4766208 bytes
+scenario documents: 216 scenarios / 1080 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+hosted CI: pending
