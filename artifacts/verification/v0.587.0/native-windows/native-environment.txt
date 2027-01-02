@@ -16,4 +16,4 @@ S224 test: official async-nats differential stream_update_max_msg_size_rate_burs
 S224 sensitivity: before the fix 1 event key differs: a_fetch_count (reference 1, candidate 6). b_fetch_count already matched at 1 because raising burst preserves tokens. Rerunning against the v0.586.0 HEAD source reproduces the same single difference. Restored source passes S224, all 70 stream_ websocket tests (including S155-S170 and S201-S223) and clippy.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.587.0 size 4776448 bytes
 scenario documents: 224 scenarios / 1120 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53246185213 and tag v0.587.0 run 53246190199 both success; native Windows runner, no WSL/Kiri

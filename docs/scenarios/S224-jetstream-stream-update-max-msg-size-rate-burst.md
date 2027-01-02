@@ -119,6 +119,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.587.0。
 - **覆盖**：20 个事件键；S224A 降 burst（1000→100）2 秒窗口 1 条、S224B 升 burst（100→1000）保留 tokens 仍 1 条；暂停/恢复 push 消费者与发布 ack。
 - **未覆盖**：见上方边界；不宣称 rate_limit=0、多消费者、pull 限速、账户 MaxPayload 回退、长期补充速率、file、集群或重启恢复已覆盖。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.587.0 原生 Windows `main` run 53246185213、标签 `v0.587.0` run 53246190199 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：STREAM.UPDATE 改变 max_msg_size 时刷新限速 push 消费者 burst 并保留 tokens；修复前 1 个差异，回退 v0.586.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。
