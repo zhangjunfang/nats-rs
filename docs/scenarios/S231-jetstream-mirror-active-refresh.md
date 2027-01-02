@@ -129,6 +129,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.594.0。
 - **覆盖**：6 个事件键；创建 mirror 后空闲 1.3 秒、发布一条消息并复制后、再空闲 1.2 秒三个时点的 `active_over_1s` 与 active 类型/非负、messages、mirror name、lag，及 origin/mirror 创建与发布结果。
 - **未覆盖**：见上方边界；不宣称亚秒级心跳相位、心跳停滞/重试、多消息、source active 运行期、file/集群/重启已差分。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.594.0 原生 Windows `main` run 53281265416、标签 `v0.594.0` run 53281272132 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：mirror `active` 在空闲心跳与消息到达时都会刷新，三个验证时点均与参考一样小于 1 秒；修复前 3 个事件键差异，回退 v0.593.0 源码可重现；该增量不代表完整 mirror/source 运行期或完整 nats-server v2.15.4 1:1/1.0。
