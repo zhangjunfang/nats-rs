@@ -1012,6 +1012,7 @@ impl State {
                     last_ts: saved.last_ts,
                     mirror_last_active: None,
                     mirror_activity_origin: None,
+                    source_seq: HashMap::new(),
                     consumers,
                     dedup,
                     last_msg_id,
@@ -1450,6 +1451,9 @@ struct JsStream {
     /// mirror consumer has a one-second idle heartbeat which also refreshes
     /// `active`, so the heartbeat phase starts here.
     mirror_activity_origin: Option<tokio::time::Instant>,
+    /// Last origin sequence stored through each configured source name. The
+    /// memory store exposes this as `sources[].seq` once a message is sourced.
+    source_seq: HashMap<String, u64>,
     consumers: HashMap<String, JsConsumer>,
     dedup: HashMap<String, (u64, tokio::time::Instant)>,
     last_msg_id: String,
@@ -8758,6 +8762,263 @@ fn js_stream_source_external(external: &Value) -> Option<Value> {
     }))
 }
 
+fn js_go_hash8(value: &str) -> String {
+    const DIGITS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    Sha256::digest(value.as_bytes())
+        .iter()
+        .take(8)
+        .map(|byte| DIGITS[(*byte as usize) % 62] as char)
+        .collect()
+}
+
+fn js_source_output_subject(source: &Value, subject: &str) -> Option<String> {
+    if let Some(filter) = source
+        .get("filter_subject")
+        .and_then(Value::as_str)
+        .filter(|filter| !filter.is_empty())
+    {
+        return subject_matches_filter(subject, filter).then(|| subject.to_owned());
+    }
+    if let Some(transforms) = source
+        .get("subject_transforms")
+        .and_then(Value::as_array)
+        .filter(|transforms| !transforms.is_empty())
+    {
+        for transform in transforms {
+            let (Some(src), Some(dest)) = (
+                transform.get("src").and_then(Value::as_str),
+                transform.get("dest").and_then(Value::as_str),
+            ) else {
+                continue;
+            };
+            if let Some(transformed) = js_transform_subject(src, dest, subject) {
+                return Some(transformed);
+            }
+        }
+        return None;
+    }
+    Some(subject.to_owned())
+}
+
+fn js_source_header_value(
+    origin_name: &str,
+    origin_seq: u64,
+    source: &Value,
+    orig_subject: &str,
+    ident: &str,
+) -> String {
+    let filter = source
+        .get("filter_subject")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty());
+    let transforms = source
+        .get("subject_transforms")
+        .and_then(Value::as_array)
+        .filter(|value| !value.is_empty());
+    let (src_field, dest_field) = if let Some(transforms) = transforms {
+        let sources: Vec<&str> = transforms
+            .iter()
+            .map(|transform| {
+                transform
+                    .get("src")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or(">")
+            })
+            .collect();
+        let destinations: Vec<&str> = transforms
+            .iter()
+            .map(|transform| {
+                transform
+                    .get("dest")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or(">")
+            })
+            .collect();
+        (sources.join("\u{000c}"), destinations.join("\u{000c}"))
+    } else {
+        (filter.unwrap_or(">").to_owned(), ">".to_owned())
+    };
+    let mut value = format!("{origin_name} {origin_seq} {src_field} {dest_field} {orig_subject}");
+    if !ident.is_empty() {
+        value.push(' ');
+        value.push_str(ident);
+    }
+    value
+}
+
+fn js_source_storage_headers(
+    headers: Option<&[u8]>,
+    origin_name: &str,
+    origin_seq: u64,
+    source: &Value,
+    orig_subject: &str,
+    ident: &str,
+) -> Vec<u8> {
+    let stripped = if headers.is_some() {
+        let without_source = js_remove_header(headers, "Nats-Stream-Source");
+        let without_expected =
+            js_remove_headers_with_prefix(without_source.as_deref(), "Nats-Expected-");
+        js_remove_headers_with_prefix(without_expected.as_deref(), "Nats-Batch-")
+    } else {
+        None
+    };
+    let value = js_source_header_value(origin_name, origin_seq, source, orig_subject, ident);
+    js_set_header(stripped.as_deref(), "Nats-Stream-Source", &value)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn js_source_store_message(
+    stream: &mut JsStream,
+    source: &Value,
+    origin_name: &str,
+    origin_seq: u64,
+    ident: &str,
+    subject: &str,
+    headers: Option<&[u8]>,
+    payload: &[u8],
+    time: &str,
+) -> Option<String> {
+    let stored_subject = js_source_output_subject(source, subject)?;
+    let stored_headers =
+        js_source_storage_headers(headers, origin_name, origin_seq, source, subject, ident);
+    let seq = stream.next_seq;
+    stream.next_seq = stream.next_seq.saturating_add(1);
+    stream.messages.insert(
+        seq,
+        JsMessage {
+            subject: stored_subject.clone(),
+            seq,
+            data: payload.to_vec(),
+            headers: Some(stored_headers),
+            time: time.to_owned(),
+            published_at: tokio::time::Instant::now(),
+        },
+    );
+    stream.last_seq = seq;
+    stream.last_ts = Some(time.to_owned());
+    stream.source_seq.insert(origin_name.to_owned(), origin_seq);
+    js_trim_stream_limits(stream);
+    if let Some((first_seq, first_message)) = stream.messages.iter().next() {
+        stream.first_seq = *first_seq;
+        stream.first_ts = Some(first_message.time.clone());
+    } else {
+        stream.first_seq = stream.last_seq.saturating_add(1);
+        stream.first_ts = None;
+    }
+    Some(stored_subject)
+}
+
+fn js_source_backfill(stream: &mut JsStream, origin: &JsStream, source: &Value) {
+    let Some(origin_name) = source.get("name").and_then(Value::as_str) else {
+        return;
+    };
+    let ident = js_go_hash8(&origin.created);
+    let opt_start_seq = source
+        .get("opt_start_seq")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let opt_start_time = source
+        .get("opt_start_time")
+        .and_then(Value::as_str)
+        .and_then(|value| {
+            time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).ok()
+        });
+    for message in origin.messages.values() {
+        if opt_start_seq > 0 && message.seq < opt_start_seq {
+            continue;
+        }
+        if let Some(start_time) = opt_start_time {
+            let Ok(message_time) = time::OffsetDateTime::parse(
+                &message.time,
+                &time::format_description::well_known::Rfc3339,
+            ) else {
+                continue;
+            };
+            if message_time < start_time {
+                continue;
+            }
+        }
+        let now = js_now();
+        js_source_store_message(
+            stream,
+            source,
+            origin_name,
+            message.seq,
+            &ident,
+            &message.subject,
+            message.headers.as_deref(),
+            &message.data,
+            &now,
+        );
+    }
+}
+
+fn js_propagate_sources(
+    state: &mut State,
+    origin: &str,
+    subject: &str,
+    headers: Option<&[u8]>,
+    payload: &[u8],
+    origin_seq: u64,
+) {
+    let Some(ident) = state
+        .js_streams
+        .get(origin)
+        .map(|stream| js_go_hash8(&stream.created))
+    else {
+        return;
+    };
+    let targets: Vec<String> = state
+        .js_streams
+        .iter()
+        .filter(|(_, stream)| {
+            stream
+                .config
+                .get("sources")
+                .and_then(Value::as_array)
+                .is_some_and(|sources| {
+                    sources.iter().any(|source| {
+                        source.get("name").and_then(Value::as_str) == Some(origin)
+                            && !source.get("external").is_some_and(Value::is_object)
+                            && !source.get("consumer").is_some_and(Value::is_object)
+                    })
+                })
+        })
+        .map(|(name, _)| name.clone())
+        .collect();
+    for target in targets {
+        let now = js_now();
+        let stored = state.js_streams.get_mut(&target).and_then(|stream| {
+            let sources = stream
+                .config
+                .get("sources")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            for source in sources {
+                if source.get("name").and_then(Value::as_str) != Some(origin)
+                    || source.get("external").is_some_and(Value::is_object)
+                    || source.get("consumer").is_some_and(Value::is_object)
+                {
+                    continue;
+                }
+                if let Some(stored_subject) = js_source_store_message(
+                    stream, &source, origin, origin_seq, &ident, subject, headers, payload, &now,
+                ) {
+                    return Some(stored_subject);
+                }
+            }
+            None
+        });
+        if let Some(stored_subject) = stored {
+            js_push_new_messages(state, &target, &stored_subject);
+            js_service_pull_waiters_for_stream(state, &target);
+        }
+    }
+}
+
 fn js_mirror_active_ns(stream: &JsStream) -> i64 {
     match (stream.mirror_last_active, stream.mirror_activity_origin) {
         (Some(last_active), Some(origin)) => {
@@ -8784,6 +9045,17 @@ fn js_stream_source_status(stream: &JsStream, source: &Value, mirror: bool) -> V
             js_stream_source_active_ns(stream)
         }),
     );
+    if !mirror {
+        if let Some(seq) = source
+            .get("name")
+            .and_then(Value::as_str)
+            .and_then(|name| stream.source_seq.get(name))
+            .copied()
+            .filter(|seq| *seq > 0)
+        {
+            status.insert("seq".into(), serde_json::json!(seq));
+        }
+    }
     if let Some(filter) = source
         .get("filter_subject")
         .and_then(Value::as_str)
@@ -14747,6 +15019,7 @@ fn handle_js_api(
             last_ts: None,
             mirror_last_active: None,
             mirror_activity_origin: None,
+            source_seq: HashMap::new(),
             consumers: HashMap::new(),
             dedup: HashMap::new(),
             last_msg_id: String::new(),
@@ -14768,6 +15041,25 @@ fn handle_js_api(
                         stream.mirror_activity_origin = Some(now);
                     }
                 }
+            }
+        }
+        let source_backfill = stream
+            .config
+            .get("sources")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for source in &source_backfill {
+            if source.get("external").is_some_and(Value::is_object)
+                || source.get("consumer").is_some_and(Value::is_object)
+            {
+                continue;
+            }
+            let Some(origin_name) = source.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            if let Some(origin) = state.js_streams.get(origin_name) {
+                js_source_backfill(&mut stream, origin, source);
             }
         }
         let response = js_stream_info(shared, &stream, false);
@@ -17369,6 +17661,14 @@ impl State {
             headers,
             payload,
             &time,
+            seq,
+        );
+        js_propagate_sources(
+            self,
+            &outcome.stream,
+            &outcome.stored_subject,
+            headers,
+            payload,
             seq,
         );
         Some(outcome)

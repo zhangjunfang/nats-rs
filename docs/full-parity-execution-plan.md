@@ -2,9 +2,9 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.594.0）
+## 已验证基线（v0.595.0）
 
-- Rust 测试 **640** 通过；参考差分 **474** 测试 / **1120** normalized events；官方 async-nats harness **471** 个，S40–S325、S47–S231（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **641** 通过；参考差分 **475** 测试 / **1121** normalized events；官方 async-nats harness **472** 个，S40–S325、S47–S232（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.517.1 测试稳定性补丁（S66）**：S66 connz 关闭记录场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，避免 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异（v0.517.0 main run 52817062835 失败、tag run 52817072294 成功）；生产代码、事件内容与计数（561/397/1043、154 场景/770 图）不变；S66 定向连续 5 次通过；证据 `artifacts/verification/v0.517.1/native-windows/`。
 - **v0.508.1 测试稳定性补丁（S79）**：S79 场景原以 drop(sub_b) 尽力 UNSUB 后立即关闭 client_b，closed 记录中 s79-b 的 subscriptions 出现 0/null 与 1/["s79.b"] 差异（v0.508.0 main run 52745450495 失败，tag run 52745462431 成功）；改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await` 再关闭；生产代码、事件内容与计数（551/387/1033、145 场景/725 图）不变，S79 定向连续 3 次通过。
 - **v0.506.1 测试稳定性补丁（S137）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO 直到最终状态；v0.506.0 tag run 52731448650 的 `pull_request_limits_match_reference_nats_server` 失败中 reference `ok_info` 为 `ack_floor=0/num_ack_pending=2/delivered=2`，候选已 `ack_floor=2/num_ack_pending=0`；main run 52731440947 成功；生产代码、事件内容与计数（549/385/1031、143 场景/715 图）不变。
@@ -13,7 +13,7 @@
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.594.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s247-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.595.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s248-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -24,6 +24,12 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S232，JetStream source 流的初始追赶与实时复制）
+
+- **目标**：实现简单 source 流的初始回填与后续实时复制（目标流连续本地序号、时间=now、Nats-Stream-Source 头与 sources[].seq）。
+- **修复**：`JsStream` 新增 `source_seq`；新增 `js_go_hash8`（Go getHash 8 字符 base62 sha256）、`js_source_output_subject`（filter/transform 匹配）、`js_source_header_value`/`js_source_storage_headers`（移除旧 Source/Expected/Batch 后追加头）、`js_source_store_message`（本地 seq、time=now、source_seq、limits 与首末重算）、`js_source_backfill`（CREATE 初始追赶）与 `js_propagate_sources`（js_store_message 后实时复制并唤醒消费者）；source 状态输出 `seq`。
+- **验证**：新增 websocket `stream_source_runtime_backfill_and_live_copy_match_reference_nats_server`（S232，1 normalized event，7 个事件键）：origin 先发布 2 条后创建 source 流，验证回填 messages=2/sources[0].seq=2；再发布 2 条验证 messages=4/sources[0].seq=4；读取 4 条消息比较 subject/payload/X-Keep 与 Nats-Stream-Source 头字段（动态 ident 归一化为存在/长度）；修复前 3 个事件差异，回退 v0.594.0 源码重现；78 项 `stream_` 与 clippy 通过。
+- **边界**：仅单机、单账户 `$G`、memory、同账户单 source、无 external/consumer/filter/transform/opt_start、默认 strict；仅初始回填+后续实时复制。未实现内部 source consumer 可见性、source lag 运行期推进、source active 心跳刷新、文件恢复 source 运行期、多 source/同名多过滤、source filter/transform/opt_start 行为差分、durable consumer source、external/跨账户、多层 source/mirror 链；目标流 republish/rollup/schedules/TTL/msg-id 去重与 Nats-Expected-*/Nats-Batch-* 头未覆盖；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### 里程碑（S231，JetStream mirror active 的运行期心跳刷新）
 
 - **目标**：修正 mirror 顶层状态 `active`，使其在内部 consumer setup、消息到达与 1 秒空闲心跳时刷新，而不是按流创建时间持续增长。

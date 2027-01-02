@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.594.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.595.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S232
+
+- 上游：trySetupSourceConsumer 在 origin 建立内部 source consumer（JS_SRC_<hash>、DeliverByStartSequence 1 或 opt_start、Heartbeat=1s、FlowControl/Direct/Sourcing）；投递时先移除旧 Nats-Stream-Source/Nats-Expected-*/Nats-Batch-*，再追加 Nats-Stream-Source：`<originName> <originSeq> > > <orig> <ident8>`（简单 source），ident=getHash(origin.created RFC3339Nano)（sha256 前 8 字节 mod 62 → 0-9A-Za-z）；应用 source filter/transform 后以 processJetStreamMsg(...,0,0,...) 存入目标流（本地连续序号、时间=now）；memory store 更新 SourcesState，sourcesInfo 输出 sources[].seq。候选此前无 source 运行期复制。
+- Rust：JsStream 新增运行期 source_seq；source 状态在 seq>0 时输出 seq；新增 js_go_hash8、js_source_output_subject（filter/transform）、js_source_header_value、js_source_storage_headers（移除旧头再追加）、js_source_store_message（next_seq、time=now、source_seq=originSeq、limits 与首末重算）、js_source_backfill（CREATE 初始追赶）与 js_propagate_sources（js_store_message 后实时复制并唤醒消费者）。
+- 图与说明：[S232-jetstream-source-runtime-backfill-live.md](scenarios/S232-jetstream-source-runtime-backfill-live.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（7 个事件键：origin_create、publishes_initial、source_create、backfill_state、publishes_live、final_state、source_messages；回填后 messages=2/first=1/last=2/sources[0].seq=2，最终 messages=4/first=1/last=4/sources[0].seq=4；4 条消息 subject/payload/X-Keep 与 Nats-Stream-Source 头字段、state.bytes 均一致）；修复前 3 个事件键差异（backfill_state、final_state、source_messages），用 v0.594.0 源码重跑重现同样 3 个差异；78 项 stream_（含 S155–S170、S201–S231）与 clippy 通过；lib 80、WebSocket 198→199、总 641、ref 475/1121（official 472 + raw3）、232 场景/1160 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.595.0`（4,830,720 字节）；证据 `artifacts/verification/v0.595.0/native-windows/`。
+- 明确差异：仅单机/单账户 `$G`/memory 同账户单 source、无 external/consumer/filter/transform/opt_start/默认 strict；内部 source consumer 可见性、source lag 运行期推进、source active 心跳刷新、文件恢复 source 运行期、多 source/同名多过滤、source filter/transform/opt_start 行为差分、durable consumer source、external/跨账户、多层 source/mirror 链未覆盖；目标流 republish/rollup/schedules/TTL/msg-id 去重与 Nats-Expected-*/Nats-Batch-* 头未覆盖；CREATE 响应时机候选同步 vs 参考异步；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S231
 
 - 上游：sourceInfo.Active=time.Since(si.last)（last==0 为 -1）；mirror.last 在 processMirrorMsgs 启动时写入，并在 mirror deliver 内部订阅回调每次 queueInbound 后刷新；mirror consumer 配置 Heartbeat=sourceHealthHB=1s，空闲心跳控制消息也走同一回调，因此健康 mirror 空闲时 active 持续 <1s，消息到达接近 0。候选 S226 起以距 mirror 流创建时间近似且不随消息重置。
@@ -4087,4 +4095,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.594.0`；Rust 总 **640 passed / 0 failed**；参考差分 **474 passed / 0 failed，1120 normalized events**（raw3 + official async-nats 471，S40–S325、S47–S231）；231 场景 / 1155 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI：`main` run 53281265416、标签 `v0.594.0` run 53281272132 均成功。
+- **当前验证基线**：`nats-rs 0.595.0`；Rust 总 **641 passed / 0 failed**；参考差分 **475 passed / 0 failed，1121 normalized events**（raw3 + official async-nats 472，S40–S325、S47–S232）；232 场景 / 1160 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。

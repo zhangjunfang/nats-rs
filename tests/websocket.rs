@@ -47894,6 +47894,7 @@ fn s226_source_view(source: &Value) -> Value {
     view.insert("present".to_owned(), Value::Bool(source.is_object()));
     for key in [
         "name",
+        "seq",
         "lag",
         "filter_subject",
         "subject_transforms",
@@ -49234,6 +49235,240 @@ async fn stream_mirror_active_resets_on_message_matches_reference_nats_server() 
     assert_eq!(
         candidate_events[0]["idle_after_state"]["active_over_1s"], false,
         "candidate S231 mirror active should stay under one second while idle heartbeats run"
+    );
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn s232_stream_view(info: &Value) -> Value {
+    let state = &info["state"];
+    json!({
+        "error_present": info.get("error").is_some(),
+        "state_messages": state["messages"],
+        "state_first_seq": state["first_seq"],
+        "state_last_seq": state["last_seq"],
+        "state_bytes": state["bytes"],
+        "sources_present": info.get("sources").is_some_and(Value::is_array),
+        "sources": info
+            .get("sources")
+            .and_then(Value::as_array)
+            .map(|sources| Value::Array(sources.iter().map(s226_source_view).collect()))
+            .unwrap_or(Value::Null),
+    })
+}
+
+fn s232_source_create_summary(value: &Value) -> Value {
+    json!({
+        "error_present": value.get("error").is_some(),
+        "config_name": value["config"]["name"],
+        "sources": value["config"]["sources"],
+        "max_msgs": value["config"]["max_msgs"],
+    })
+}
+
+async fn s232_message_outcome<F, E>(future: F) -> Value
+where
+    F: std::future::Future<Output = Result<async_nats::jetstream::message::StreamMessage, E>>,
+    E: std::fmt::Display,
+{
+    match future.await {
+        Ok(message) => {
+            let source_header = message.headers.get("Nats-Stream-Source").map(|value| {
+                let value = value.as_str();
+                let parts: Vec<&str> = value.split(' ').collect();
+                json!({
+                    "origin": parts.first(),
+                    "seq": parts.get(1),
+                    "filter": parts.get(2),
+                    "transform": parts.get(3),
+                    "orig": parts.get(4),
+                    "ident_present": parts.len() > 5,
+                    "ident_len": parts.get(5).map(|part| part.len()),
+                    "parts": parts.len(),
+                })
+            });
+            json!({
+                "ok": true,
+                "seq": message.sequence,
+                "subject": message.subject.as_str(),
+                "payload": String::from_utf8_lossy(&message.payload),
+                "keep": message.headers.get("X-Keep").map(|value| value.as_str().to_owned()),
+                "source_header": source_header,
+            })
+        }
+        Err(error) => json!({"ok": false, "error": error.to_string()}),
+    }
+}
+
+async fn s232_source_runtime_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s232-source-runtime")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S232 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut event = serde_json::Map::new();
+
+    event.insert(
+        "origin_create".to_owned(),
+        s229_create_summary(
+            &s226_stream_request(
+                &client,
+                "$JS.API.STREAM.CREATE.S232O",
+                r#"{"name":"S232O","subjects":["s232o.>"],"storage":"memory"}"#,
+            )
+            .await,
+        ),
+    );
+    let mut initial_publishes = Vec::new();
+    initial_publishes.push(js_publish_outcome(&jetstream, "s232o.a", None, b"one").await);
+    let mut headers = async_nats::HeaderMap::new();
+    headers.insert("X-Keep", "v");
+    initial_publishes.push(js_publish_outcome(&jetstream, "s232o.b", Some(headers), b"two").await);
+    event.insert(
+        "publishes_initial".to_owned(),
+        Value::Array(initial_publishes),
+    );
+    event.insert(
+        "source_create".to_owned(),
+        s232_source_create_summary(
+            &s226_stream_request(
+                &client,
+                "$JS.API.STREAM.CREATE.S232D",
+                r#"{"name":"S232D","storage":"memory","sources":[{"name":"S232O"}]}"#,
+            )
+            .await,
+        ),
+    );
+    let backfill_info =
+        s226_wait_info(&client, "S232D", |info| info["state"]["messages"] == 2).await;
+    event.insert(
+        "backfill_state".to_owned(),
+        s232_stream_view(&backfill_info),
+    );
+
+    let mut live_publishes = Vec::new();
+    live_publishes.push(js_publish_outcome(&jetstream, "s232o.a", None, b"three").await);
+    live_publishes.push(js_publish_outcome(&jetstream, "s232o.c", None, b"four").await);
+    event.insert("publishes_live".to_owned(), Value::Array(live_publishes));
+    let final_info = s226_wait_info(&client, "S232D", |info| info["state"]["messages"] == 4).await;
+    event.insert("final_state".to_owned(), s232_stream_view(&final_info));
+
+    let source_stream = jetstream
+        .get_stream("S232D")
+        .await
+        .expect("official async-nats S232 get source stream");
+    let mut messages = Vec::new();
+    for seq in 1..=4 {
+        messages.push(s232_message_outcome(source_stream.get_raw_message(seq)).await);
+    }
+    event.insert("source_messages".to_owned(), Value::Array(messages));
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_source_runtime_backfill_and_live_copy_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-source-runtime-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S232 source runtime server");
+    let candidate_events = s232_source_runtime_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S232 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S232");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s232_source_runtime_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S232 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate source runtime differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S232 reference diff");
+    }
+    assert_eq!(
+        candidate_events[0]["final_state"]["state_messages"], 4,
+        "candidate S232 source stream should contain four messages"
+    );
+    assert_eq!(
+        candidate_events[0]["final_state"]["sources"][0]["seq"], 4,
+        "candidate S232 source seq should track the last origin sequence"
     );
     drop(reference_servers);
     let _ = std::fs::remove_dir_all(&root);

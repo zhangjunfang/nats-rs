@@ -3,6 +3,10 @@
 验证日期：2027-01-02（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.595.0（JetStream source 流的初始追赶与实时溯源，S232）
+
+- 新增 websocket 官方差分 `stream_source_runtime_backfill_and_live_copy_match_reference_nats_server`（S232，1 normalized event，7 个事件键）：origin S232O 发布 2 条初始消息（s232o.a one、s232o.b two 带 X-Keep:v）后创建 source 流 S232D（sources:[S232O]、memory）；轮询 backfill_state 至 messages=2；再发布 s232o.a three、s232o.c four 并轮询 final_state 至 messages=4；用 `get_raw_message(seq)` 读取 seq1..4，比较 state（messages/first_seq/last_seq/bytes）、sources（name/lag/seq/active 非负）、subject/payload/X-Keep 与解析后的 `Nats-Stream-Source` 头（origin/seq/`>`/`>`/orig/ident 存在与长度/分段数）。参考与候选均：回填后 messages=2、sources[0].seq=2；最终 messages=4、sources[0].seq=4；头为 `S232O <originSeq> > > <orig> <ident8>`。修复前 3 个事件键差异（backfill_state、final_state、source_messages），用 v0.594.0 源码重跑重现同样 3 个差异；78 项 `stream_`（含 S155–S170、S201–S231）通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.595.0`（4,830,720 字节）；证据目录含 all-rust-tests（641 passed）、fmt、clippy、release-build、native-environment。
 ## v0.594.0（JetStream mirror active 的运行期心跳刷新，S231）
 
 - 新增 websocket 官方差分 `stream_mirror_active_resets_on_message_matches_reference_nats_server`（S231，1 normalized event，6 个事件键）：创建 origin S231O（subjects s231o.>、memory）与 mirror S231M；等待 1300ms 读取 mirror INFO 的 before_state；发布 s231o.one 并轮询 mirror messages=1 后读取 after_state；再等待 1200ms 读取 idle_after_state；摘要含 error_present、state_messages、mirror_name、lag、active_is_integer、active_non_negative、active_over_1s（active>=1s）。参考实测 active 约 174ms/0.5ms/216ms，三个时点 active_over_1s 均 false；候选修复前约 1.3s/1.3s+/2.5s 均 true；修复前 3 个事件键差异（before_state、after_state、idle_after_state），用 v0.593.0 源码重跑重现同样 3 个差异；77 项 `stream_`（含 S155–S170、S201–S230）通过。
