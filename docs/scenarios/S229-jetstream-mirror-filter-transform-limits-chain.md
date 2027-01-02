@@ -140,6 +140,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.592.0。
 - **覆盖**：11 个事件键；filter（4 条，序号 1/3/5/6）、transform（仅 seq4 为 `s229t.out`）、max_msgs=2（seq5/6）、两级链式 mirror（先回填 5 条、第 6 条实时复制）的状态与消息内容。
 - **未覆盖**：见上方边界；不宣称 opt_start、多 transform、max_bytes、origin 删除空洞、source 运行期、内部消费者可见性、file/集群/重启已差分。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.592.0 原生 Windows `main` run 53271250466、标签 `v0.592.0` run 53271257012 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：mirror 序号对齐 origin、transform 源过滤、limits 与链式复制与参考一致；修复前 3 个事件键差异，回退 v0.591.0 源码可重现；该增量不代表完整 mirror/source 运行期或完整 nats-server v2.15.4 1:1/1.0。
