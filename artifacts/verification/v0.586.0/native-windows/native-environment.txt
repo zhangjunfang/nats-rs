@@ -1,0 +1,20 @@
+native Windows; no WSL/Kiri
+date: 2027-01-02 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.586.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s239-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 632 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket190 main0)
+reference differential: 466 passed / 0 failed, 1112 normalized events (official async-nats 463 + raw3)
+v0.586.0 scope: S223 STREAM.UPDATE retention switch to interest with consumers cleans acknowledged history by consumer interest state.
+S223 upstream basis: updateWithAdvisory does not apply the S222 no-consumer Compact when consumers exist. It updates each consumer retention and calls checkStateForInterestStream. That method starts from the stream state and consumer check floor, computes asflr from the consumer ack floor and dflr from the ack floor plus delivered state when pending exists, scans matching messages, and calls mset.ackMsg for messages at or below the ack floor. Under interest retention this removes messages that satisfy consumer interest, while pending or unacknowledged messages remain. UPDATE responses and later STREAM.INFO must show the resulting messages, first_seq and last_seq. The candidate called js_remove_interest_message_if_acked only on later ACK paths and did not clean already acknowledged history at the retention switch.
+S223 implementation: extract js_prune_interest_messages(stream) from the previous interest ACK cleanup. For each message it requires every matching consumer to have ack_floor_stream_seq >= seq or to have delivered_stream_seq >= seq with no pending entry for that seq; only all-consumer-satisfied messages are removed, then first_seq/first_ts are recomputed. The existing ACK path continues to call this helper. UPDATE calls it after the S222 compact branch when the stream was switched to interest and the no-consumer Compact did not run. Pending and unacknowledged messages remain. S222 no-consumer compaction and other UPDATE validation paths are unchanged.
+S223 test: official async-nats differential stream_update_interest_ack_floor_matches_reference_nats_server, one normalized event with 26 keys. S223A is a limits stream with durable pull consumer C223A; publish seq 1, 2 and 3, fetch and ACK seq1, flush, then UPDATE to interest. Its response and INFO show messages 2, first_seq 2 and last_seq 3. S223B is a limits stream with durable pull C223B and no ACK; switching to interest keeps messages 3 and first_seq 1. S223C is a limits stream with durable pull C223C; publish 3, fetch seq1 without ACK, and switch to interest; the pending message keeps messages 3 and first_seq 1. The S222 state projection and S218 config projection are reused.
+S223 sensitivity: before the fix 2 event keys differ: a_update_interest and a_info_after, where the candidate kept messages 3 and first_seq 1 while the reference showed messages 2, first_seq 2, last_seq 3. The no-ACK and pending controls already matched. Rerunning against the v0.585.0 HEAD source reproduces the same 2 differences. Restored source passes S223 and all 69 stream_ websocket tests (including S155-S170 and S201-S222).
+final source checks: the test-only nested format! lint found by the first clippy pass was rewritten without changing behavior; the final full clean run and final fmt/clippy/release evidence all correspond to the final source. total 632 passed / 0 failed, WebSocket 190, reference 466/1112.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.586.0 size 4776448 bytes
+scenario documents: 223 scenarios / 1115 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+hosted CI: pending

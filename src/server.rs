@@ -13687,26 +13687,7 @@ fn js_ack(state: &mut State, subject: &str, payload: &[u8], reply: Option<&str>)
     }
 }
 
-fn js_remove_interest_message_if_acked(state: &mut State, stream_name: &str, seq: u64) {
-    let Some(stream) = state.js_streams.get_mut(stream_name) else {
-        return;
-    };
-    match stream.config.get("retention").and_then(Value::as_str) {
-        Some("workqueue") => {
-            if stream.messages.remove(&seq).is_some() {
-                if let Some((first_seq, first_message)) = stream.messages.iter().next() {
-                    stream.first_seq = *first_seq;
-                    stream.first_ts = Some(first_message.time.clone());
-                } else {
-                    stream.first_seq = stream.last_seq.saturating_add(1);
-                    stream.first_ts = None;
-                }
-            }
-            return;
-        }
-        Some("interest") => {}
-        _ => return,
-    }
+fn js_prune_interest_messages(stream: &mut JsStream) {
     let removable: Vec<u64> = stream
         .messages
         .iter()
@@ -13733,6 +13714,29 @@ fn js_remove_interest_message_if_acked(state: &mut State, stream_name: &str, seq
         stream.first_seq = stream.last_seq.saturating_add(1);
         stream.first_ts = None;
     }
+}
+
+fn js_remove_interest_message_if_acked(state: &mut State, stream_name: &str, seq: u64) {
+    let Some(stream) = state.js_streams.get_mut(stream_name) else {
+        return;
+    };
+    match stream.config.get("retention").and_then(Value::as_str) {
+        Some("workqueue") => {
+            if stream.messages.remove(&seq).is_some() {
+                if let Some((first_seq, first_message)) = stream.messages.iter().next() {
+                    stream.first_seq = *first_seq;
+                    stream.first_ts = Some(first_message.time.clone());
+                } else {
+                    stream.first_seq = stream.last_seq.saturating_add(1);
+                    stream.first_ts = None;
+                }
+            }
+            return;
+        }
+        Some("interest") => {}
+        _ => return,
+    }
+    js_prune_interest_messages(stream);
 }
 
 fn js_recompute_ack_floor(consumer: &mut JsConsumer) {
@@ -15458,6 +15462,8 @@ fn handle_js_api(
             stream.messages.clear();
             stream.first_seq = stream.last_seq.saturating_add(1);
             stream.first_ts = None;
+        } else if retention_changed_to_interest {
+            js_prune_interest_messages(stream);
         }
         if let Some(subjects) = config.get("subjects").and_then(Value::as_array) {
             stream.subjects = subjects

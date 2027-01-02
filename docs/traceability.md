@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.585.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.586.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S223
+
+- 上游：retention 切到 interest 且存在消费者时不执行 S222 的无消费者 Compact，而是更新 consumer retention 并调用 checkStateForInterestStream，按 ACK floor、delivered/pending 与 filters 同步兴趣状态并移除已满足条件的历史消息；pending/未 ACK 保留。候选此前只在后续 ACK 路径清理。
+- Rust：将原 interest 清理逻辑抽取为 js_prune_interest_messages(stream)，复用 ack_floor/delivered/pending/filter 判定并重算 first_seq/first_ts；原 ACK 路径继续调用；UPDATE 在 S222 compact_interest_messages 之后、未执行无消费者 Compact 且 retention_changed_to_interest 时调用。
+- 图与说明：[S223-jetstream-stream-update-interest-ack-floor.md](scenarios/S223-jetstream-stream-update-interest-ack-floor.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（26 个事件键：limits 流发布 3 条、ACK seq1 后切 interest → messages=2、first_seq=2、last_seq=3；无 ACK 保持 3；pending 未 ACK 保持 3）；修复前 2 个差异（a_update_interest、a_info_after），用 v0.585.0 源码重跑重现同样 2 个差异；69 项 stream_（含 S155–S170、S201–S222）与 clippy 通过；lib 80、WebSocket 189→190、总 632、ref 466/1112（official 463 + raw3）、223 场景/1115 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.586.0`（4,776,448 字节）；证据 `artifacts/verification/v0.586.0/native-windows/`。
+- 明确差异：仅单机/单账户 `$G`/memory 配置与发布/单消费者 API/默认 strict；多消费者组合并集、workqueue、完整重投递/ack 重试状态、file、集群/重启、typed async-nats/leaf/gateway 未覆盖；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S222
 
 - 上游：updateWithAdvisory 在新 retention=interest、消费者为空且 state.Msgs>0 时调用 store.Compact(lastSeq+1)，清空消息、FirstSeq=LastSeq+1、FirstTime 置零并保留 LastSeq；有消费者时不清理而更新消费者 retention/兴趣状态，interest→limits 不清理。候选此前只保存配置，state 未清理。
@@ -4006,4 +4014,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.585.0`；Rust 总 **631 passed / 0 failed**；参考差分 **465 passed / 0 failed，1111 normalized events**（raw3 + official async-nats 462，S40–S325、S47–S222）；222 场景 / 1110 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53233155931 与标签 `v0.585.0` run 53233162608 均成功（原生 Windows runner，无 WSL/Kiri）；
+- **当前验证基线**：`nats-rs 0.586.0`；Rust 总 **632 passed / 0 failed**；参考差分 **466 passed / 0 failed，1112 normalized events**（raw3 + official async-nats 463，S40–S325、S47–S223）；223 场景 / 1115 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。

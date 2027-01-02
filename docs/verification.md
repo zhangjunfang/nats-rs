@@ -3,6 +3,10 @@
 验证日期：2027-01-02（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.586.0（JetStream STREAM.UPDATE 切到 interest 后的消费者 ACK floor 清理，S223）
+
+- 新增 websocket 官方差分 `stream_update_interest_ack_floor_matches_reference_nats_server`（S223，1 normalized event，26 个事件键）：A（S223A limits + durable pull C223A）发布 seq1/2/3，fetch 并 ACK seq1 后 UPDATE 为 interest，响应与 INFO 显示 messages=2、first_seq=2、last_seq=3；B（limits + C223B，无 ACK）切换后保持 messages=3、first_seq=1；C（limits + C223C，fetch seq1 未 ACK/pending）切换后保持 messages=3、first_seq=1。修复前 2 个差异（a_update_interest、a_info_after），用 v0.585.0 源码重跑重现同样 2 个差异；69 项 `stream_`（含 S155–S170、S201–S222）通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.586.0`（4,776,448 字节）；证据目录含 all-rust-tests（632 passed）、fmt、clippy、release-build、native-environment。
 ## v0.585.0（JetStream STREAM.UPDATE retention 切换与无消费者清空，S222）
 
 - 新增 websocket 官方差分 `stream_update_retention_transition_matches_reference_nats_server`（S222，1 normalized event，20 个事件键）：A（S222A limits）发布 seq1/2 后 UPDATE 为 interest，响应与 INFO 显示 messages=0、first_seq=3、last_seq=2、FirstTime 零；B（S222B limits + durable pull consumer C222B）UPDATE 为 interest 后 messages 保持 2、first_seq=1；C（S222C interest + durable pull consumer C222C）UPDATE 为 limits 后 messages 保持 2、first_seq=1。修复前 2 个差异（a_update_interest、a_info_after），用 v0.584.0 源码重跑重现同样 2 个差异；68 项 `stream_`（含 S155–S170、S201–S221）通过。

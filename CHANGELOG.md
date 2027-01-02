@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.586.0] - 2027-01-02
+
+- **JetStream STREAM.UPDATE 切到 interest 后的消费者 ACK floor 清理（S223）**：上游 `updateWithAdvisory` 在 retention 从非 interest 切到 `interest` 且存在消费者时，不执行 S222 的无消费者 `Compact`，而是对每个 consumer 更新 retention 后调用 `checkStateForInterestStream(&ss)`。该方法按 consumer ack floor、delivered/pending 状态与 filters 同步兴趣状态；interest retention 下 ack floor 内匹配 filter 的消息会通过 `mset.ackMsg` 按兴趣语义移除，pending/未 ACK 消息不删除。候选此前只在后续 ACK 路径调用 `js_remove_interest_message_if_acked`，切换时已 ACK 历史消息仍保留。修复：把原 interest 清理逻辑抽取为 `js_prune_interest_messages(stream)`——对每个匹配 subject 的消费者要求 `ack_floor_stream_seq >= seq` 或（`delivered_stream_seq >= seq` 且 pending 不含 seq）全部满足才移除，随后重算 first_seq/first_ts；原 ACK 路径仍调用该 helper；UPDATE 在 S222 的 `compact_interest_messages` 分支之后，若未执行无消费者 Compact 且 `retention_changed_to_interest` 为真，调用该 helper。
+- **验证**：新增 websocket 官方差分 `stream_update_interest_ack_floor_matches_reference_nats_server`（S223，1 normalized event，26 个事件键）：S223A limits 流发布 3 条、fetch 并 ACK seq1 后切 interest，响应与 INFO 显示 messages=2、first_seq=2、last_seq=3；S223B 有消费者但无 ACK，保持 3 条；S223C 有消费者且 seq1 已投递但 pending 未 ACK，保持 3 条。修复前 2 个事件差异（`a_update_interest`、`a_info_after`），用 v0.585.0 源码重跑重现同样 2 个差异；69 项 `stream_`（含 S155–S170、S201–S222）与 clippy 通过。
+- **计数与构建**：Rust **632 passed / 0 failed**；参考差分 **466 passed / 0 failed，1112 normalized events**（official async-nats 463 + raw3）；223 场景 / 1115 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.586.0`（4,776,448 字节）；证据 `artifacts/verification/v0.586.0/native-windows/`。
+- **边界**：仅单机、单账户 `$G`、memory stream 配置/发布/单消费者 API、默认 strict；仅验证 limits→interest 时单个 durable pull consumer 的已 ACK 清理、无 ACK 保留、pending 保留；未覆盖多消费者/过滤器组合并集、workqueue、完整 `checkStateForInterestStream` 的 ack 重试/多重 pending/定时重投递、file store 持久化、消费者完整状态迁移、cluster、重启恢复、typed async-nats 完整路径与其余 JetStream/P0/Connz/TLS/JWT/operator 缺口；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+
 ## [0.585.0] - 2027-01-02
 
 - **JetStream STREAM.UPDATE retention 切换与无消费者清空（S222）**：上游 `updateWithAdvisory` 在 `ocfg.Retention != cfg.Retention` 时，若新 retention 为 `interest`、当前流无消费者且 `state.Msgs > 0`，调用 `store.Compact(lastSeq+1)`；`memStore.compact` 在 seq 超过 LastSeq 时将消息清零、FirstSeq=seq、FirstTime 置零并保留 LastSeq。存在消费者时不执行该清空，而是更新各 consumer 的 retention 并检查兴趣状态；interest→limits 不触发清空。候选此前只保存新 retention 配置，历史消息与 FirstSeq 不变，UPDATE 响应及后续 INFO 的 state 错误。修复：在 retention 解析处计算拥有的布尔 `retention_changed_to_interest`；UPDATE 全部校验与资源限额检查后，统计 `consumers.is_empty() && !messages.is_empty()`；取得可变 stream 后如为真执行 `messages.clear(); first_seq=last_seq+1; first_ts=None`，保持 `last_seq/last_ts`，再写入 subjects/config。其余 UPDATE 校验路径不变。
