@@ -137,6 +137,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.585.0。
 - **覆盖**：20 个事件键；limits→interest 无消费者清空、有消费者保留、interest→limits 保留；消息/FirstSeq/LastSeq/FirstTime 投影。
 - **未覆盖**：见上方边界；不宣称 file Compact 持久化、消费者兴趣状态完整重算、ACK/redelivery、多消费者组合、集群或重启恢复已覆盖。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.585.0 原生 Windows `main` run 53233155931、标签 `v0.585.0` run 53233162608 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：UPDATE 切到 interest 且无消费者时按上游 Compact 语义清空历史消息并保留 LastSeq；有消费者和切回 limits 保留消息；修复前 2 个差异，回退 v0.584.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。

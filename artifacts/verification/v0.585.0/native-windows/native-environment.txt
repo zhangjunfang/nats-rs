@@ -16,4 +16,4 @@ S222 test: official async-nats differential stream_update_retention_transition_m
 S222 sensitivity: before the fix 2 event keys differ: a_update_interest and a_info_after, where the candidate still reports messages 2 and first_seq 1 while the reference reports messages 0, first_seq 3, last_seq 2. The consumer retention and interest-to-limits controls already matched. Rerunning against the v0.584.0 HEAD source reproduces the same 2 differences. Restored source passes S222, all 68 stream_ websocket tests (including S155-S170 and S201-S221) and clippy.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.585.0 size 4775936 bytes
 scenario documents: 222 scenarios / 1110 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53233155931 and tag v0.585.0 run 53233162608 both success; native Windows runner, no WSL/Kiri
