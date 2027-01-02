@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2027-01-02（Asia/Shanghai）
-评估基线：`nats-rs v0.583.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.584.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.584.0 状态更新：JetStream STREAM.CREATE/UPDATE 显式内存与存储资源限额（S221）
+
+- **缺口与实现**：上游在 CREATE 的 `jsa.addStream` 与 UPDATE 的 `configUpdateCheckLocked` 中执行 `checkAllLimits` → `checkBytesLimits`，按 `js.config.MaxMemory/MaxStore`（显式 `jetstream.max_memory_store/max_file_store`）与 `js.memReserved/storeReserved`（现有流正 `max_bytes` 之和）检查服务器预留；CREATE 的 `addBytes=cfg.MaxBytes` 在负值时按 1 字节（省略 max_bytes 的 -1 在边界按 1），UPDATE 只加 `max(新,0)-max(旧,0)` 的非负差额；超限分别返回 500/10028 `insufficient memory resources available` 与 500/10047 `insufficient storage resources available`，且在保存前返回。候选此前仅投影限额，未执行检查。修复：新增 `js_validate_stream_server_limits(kind, config, streams, replaced, shared)`，按 storage 选择显式限额，使用 `js_reserved_bytes` 与 create/update add_bytes 规则，超限返回对应错误；CREATE 在跨流校验后、插入 JsStream 前调用；UPDATE 在 S218/S219 校验后、提交前调用；失败不创建/不写入。
+- **验证**：新增 websocket 官方差分 `stream_create_update_resource_limits_match_reference_nats_server`（S221，1 normalized event，16 个事件键）：配置 memory 100/file 150，覆盖 CREATE 超限、精确补满、省略 max_bytes 按 1 字节、UPDATE 上调差额拒绝与 INFO 不变、同值更新控制。修复前 10 个事件差异（5 个探针与 5 个 INFO/404），用 v0.583.0 源码重跑重现同样 10 个差异；67 项 `stream_`（含 S155–S170、S201–S220）与 clippy 通过。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.584.0`（4,775,936 字节）。
+- **边界**：仅单机、单账户 `$G`、memory/file stream 配置 API、默认 strict；仅显式 `max_memory_store/max_file_store` 的服务器级检查；未配置动态默认容量、账户级/tiered limits、`max_streams`/`max_consumers`/`max_bytes_required`、实际磁盘可用空间/fsync、typed async-nats、cluster/leaf/gateway、消息发布/消费者/重启未覆盖；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 ## v0.583.0 状态更新：JetStream STREAM.UPDATE sources 语义校验（S220）
 
 - **缺口与实现**：上游 `jsStreamUpdateRequest` 的 `checkStreamCfg` 与 `configUpdateCheckLocked` 的 `checkStreamCfgLocked` 均执行 source 内在语义检查：sources 非空且 `allow_msg_schedules=true` → 400/10187；逐 source 检查名称 10141、`composeIName` 重复 10140、filter+transforms 10144、filter/src 非法 subject 10145、`ValidateMapping` 10146、transform 重叠 10147、consumer 配置 10215、`composeCName` 重复 10216。候选 CREATE 的 `js_parse_create` 已调用 `js_validate_stream_source_semantics`，但 UPDATE 只调用 `js_validate_stream_create_config_fields` 做类型校验后合并配置，未调用语义校验，非法 sources 可通过 UPDATE 写入。修复：UPDATE 在合并旧配置、规范化时间戳与对象字段校验后、duplicate_window/schedules 自动归一化前调用同一 `js_validate_stream_source_semantics(kind="stream_update_response")`，错误直接返回且不提交；S218 跨流校验、S219 subjects 重叠、S217 `mirror_direct` 与其他 UPDATE/CREATE 语义不变。

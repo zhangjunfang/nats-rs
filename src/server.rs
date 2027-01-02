@@ -4564,6 +4564,62 @@ fn js_reserved_bytes(streams: &HashMap<String, JsStream>) -> (u64, u64) {
     (memory, storage)
 }
 
+fn js_validate_stream_server_limits(
+    kind: &str,
+    config: &serde_json::Map<String, Value>,
+    streams: &HashMap<String, JsStream>,
+    replaced: Option<&str>,
+    shared: &ServerShared,
+) -> Result<(), Vec<u8>> {
+    let storage = config
+        .get("storage")
+        .and_then(Value::as_str)
+        .unwrap_or("file");
+    let (limit, code, description) = match storage {
+        "memory" => (
+            shared.config.jetstream_max_memory,
+            10028,
+            "insufficient memory resources available",
+        ),
+        "file" => (
+            shared.config.jetstream_max_storage,
+            10047,
+            "insufficient storage resources available",
+        ),
+        _ => return Ok(()),
+    };
+    let Some(limit) = limit.filter(|limit| *limit >= 0) else {
+        return Ok(());
+    };
+    let limit = limit as u64;
+    let (reserved_memory, reserved_storage) = js_reserved_bytes(streams);
+    let current = if storage == "memory" {
+        reserved_memory
+    } else {
+        reserved_storage
+    };
+    let new_max_bytes = config
+        .get("max_bytes")
+        .and_then(Value::as_i64)
+        .unwrap_or(-1);
+    let add_bytes = match replaced {
+        Some(name) => {
+            let old_max_bytes = streams
+                .get(name)
+                .and_then(|stream| stream.config.get("max_bytes"))
+                .and_then(Value::as_i64)
+                .unwrap_or(-1);
+            (new_max_bytes.max(0) as u64).saturating_sub(old_max_bytes.max(0) as u64)
+        }
+        None if new_max_bytes < 0 => 1,
+        None => new_max_bytes as u64,
+    };
+    if current.saturating_add(add_bytes) > limit {
+        return Err(js_error(kind, 500, code, description));
+    }
+    Ok(())
+}
+
 /// `JSz`'s `optCfg` stream_detail reports the desired config: server-generated
 /// `_nats.level` and `_nats.ver` metadata is stripped, while the stored
 /// `_nats.req.level` and any user metadata remain. The create/info API response
@@ -14176,6 +14232,17 @@ fn handle_js_api(
         ) {
             return Some(error);
         }
+        if let Some(config_object) = config.as_object() {
+            if let Err(error) = js_validate_stream_server_limits(
+                "stream_create_response",
+                config_object,
+                &state.js_streams,
+                None,
+                shared,
+            ) {
+                return Some(error);
+            }
+        }
         let now = js_now();
         let initial_first_seq = config.get("first_seq").and_then(Value::as_u64).unwrap_or(0);
         let (first_seq, last_seq, next_seq) = if initial_first_seq > 0 {
@@ -15372,6 +15439,11 @@ fn handle_js_api(
                 10065,
                 "subjects overlap with an existing stream",
             ));
+        }
+        if let Err(error) =
+            js_validate_stream_server_limits(kind, &config, &state.js_streams, Some(name), shared)
+        {
+            return Some(error);
         }
         let Some(stream) = state.js_streams.get_mut(name) else {
             unreachable!("stream remains present while update is validated");
