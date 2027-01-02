@@ -8447,88 +8447,7 @@ fn js_mirror_backfill(
         return;
     }
     mirror_stream.next_seq = next_seq;
-    let max_per_subject = mirror_stream
-        .config
-        .get("max_msgs_per_subject")
-        .and_then(Value::as_i64)
-        .unwrap_or(-1);
-    if max_per_subject > 0 {
-        let subjects: Vec<String> = mirror_stream
-            .messages
-            .values()
-            .map(|message| message.subject.clone())
-            .collect();
-        for subject in subjects {
-            loop {
-                let matching: Vec<u64> = mirror_stream
-                    .messages
-                    .values()
-                    .filter(|message| message.subject == subject)
-                    .map(|message| message.seq)
-                    .collect();
-                if matching.len() <= max_per_subject as usize {
-                    break;
-                }
-                if let Some(oldest) = matching.first().copied() {
-                    mirror_stream.messages.remove(&oldest);
-                } else {
-                    break;
-                }
-            }
-        }
-    }
-    let max_msgs = mirror_stream
-        .config
-        .get("max_msgs")
-        .and_then(Value::as_i64)
-        .unwrap_or(-1);
-    if max_msgs >= 0 {
-        while mirror_stream.messages.len() as i64 > max_msgs {
-            let Some(oldest) = mirror_stream.messages.keys().next().copied() else {
-                break;
-            };
-            mirror_stream.messages.remove(&oldest);
-        }
-    }
-    let max_bytes = mirror_stream
-        .config
-        .get("max_bytes")
-        .and_then(Value::as_i64)
-        .unwrap_or(-1);
-    if max_bytes >= 0 {
-        let storage = mirror_stream
-            .config
-            .get("storage")
-            .and_then(Value::as_str)
-            .unwrap_or("memory")
-            .to_owned();
-        let mut total_bytes: u64 = mirror_stream
-            .messages
-            .values()
-            .map(|message| {
-                js_storage_record_size(
-                    &storage,
-                    &message.subject,
-                    message.headers.as_deref(),
-                    &message.data,
-                )
-            })
-            .sum();
-        while total_bytes > max_bytes as u64 {
-            let Some(oldest) = mirror_stream.messages.keys().next().copied() else {
-                break;
-            };
-            let Some(removed) = mirror_stream.messages.remove(&oldest) else {
-                break;
-            };
-            total_bytes = total_bytes.saturating_sub(js_storage_record_size(
-                &storage,
-                &removed.subject,
-                removed.headers.as_deref(),
-                &removed.data,
-            ));
-        }
-    }
+    js_trim_stream_limits(mirror_stream);
     if let Some((first_seq, first_message)) = mirror_stream.messages.iter().next() {
         mirror_stream.first_seq = *first_seq;
         mirror_stream.first_ts = Some(first_message.time.clone());
@@ -8542,6 +8461,241 @@ fn js_mirror_backfill(
         mirror_stream.first_seq = mirror_stream.next_seq;
         mirror_stream.first_ts = None;
         mirror_stream.last_seq = mirror_stream.next_seq.saturating_sub(1);
+    }
+}
+
+fn js_trim_stream_limits(stream: &mut JsStream) {
+    let max_per_subject = stream
+        .config
+        .get("max_msgs_per_subject")
+        .and_then(Value::as_i64)
+        .unwrap_or(-1);
+    if max_per_subject > 0 {
+        let subjects: Vec<String> = stream
+            .messages
+            .values()
+            .map(|message| message.subject.clone())
+            .collect();
+        for subject in subjects {
+            loop {
+                let matching: Vec<u64> = stream
+                    .messages
+                    .values()
+                    .filter(|message| message.subject == subject)
+                    .map(|message| message.seq)
+                    .collect();
+                if matching.len() <= max_per_subject as usize {
+                    break;
+                }
+                if let Some(oldest) = matching.first().copied() {
+                    if let Some(removed) = stream.messages.remove(&oldest) {
+                        js_terminate_pending_for_removed_message(stream, oldest, &removed.subject);
+                    }
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    let max_msgs = stream
+        .config
+        .get("max_msgs")
+        .and_then(Value::as_i64)
+        .unwrap_or(-1);
+    if max_msgs >= 0 {
+        while stream.messages.len() as i64 > max_msgs {
+            let Some(oldest) = stream.messages.keys().next().copied() else {
+                break;
+            };
+            if let Some(removed) = stream.messages.remove(&oldest) {
+                js_terminate_pending_for_removed_message(stream, oldest, &removed.subject);
+            }
+        }
+    }
+    let max_bytes = stream
+        .config
+        .get("max_bytes")
+        .and_then(Value::as_i64)
+        .unwrap_or(-1);
+    if max_bytes >= 0 {
+        let storage = stream
+            .config
+            .get("storage")
+            .and_then(Value::as_str)
+            .unwrap_or("memory")
+            .to_owned();
+        let mut total_bytes: u64 = stream
+            .messages
+            .values()
+            .map(|message| {
+                js_storage_record_size(
+                    &storage,
+                    &message.subject,
+                    message.headers.as_deref(),
+                    &message.data,
+                )
+            })
+            .sum();
+        while total_bytes > max_bytes as u64 {
+            let Some(oldest) = stream.messages.keys().next().copied() else {
+                break;
+            };
+            let Some(removed) = stream.messages.remove(&oldest) else {
+                break;
+            };
+            js_terminate_pending_for_removed_message(stream, oldest, &removed.subject);
+            total_bytes = total_bytes.saturating_sub(js_storage_record_size(
+                &storage,
+                &removed.subject,
+                removed.headers.as_deref(),
+                &removed.data,
+            ));
+        }
+    }
+}
+
+fn js_mirror_copy_message(
+    stream: &mut JsStream,
+    origin_name: &str,
+    subject: &str,
+    headers: Option<&[u8]>,
+    payload: &[u8],
+    time: &str,
+) -> Option<String> {
+    let mirror = stream.config.get("mirror").and_then(Value::as_object)?;
+    if mirror.get("external").is_some_and(Value::is_object) {
+        return None;
+    }
+    if mirror.get("name").and_then(Value::as_str) != Some(origin_name) {
+        return None;
+    }
+    if let Some(filter) = mirror
+        .get("filter_subject")
+        .and_then(Value::as_str)
+        .filter(|filter| !filter.is_empty())
+    {
+        if !subject_matches_filter(subject, filter) {
+            return None;
+        }
+    }
+    let mut target_subject = subject.to_owned();
+    if let Some(transforms) = mirror.get("subject_transforms").and_then(Value::as_array) {
+        for transform in transforms {
+            let (Some(source), Some(destination)) = (
+                transform.get("src").and_then(Value::as_str),
+                transform.get("dest").and_then(Value::as_str),
+            ) else {
+                continue;
+            };
+            if let Some(transformed) = js_transform_subject(source, destination, subject) {
+                target_subject = transformed;
+                break;
+            }
+        }
+    }
+    let seq = stream.next_seq;
+    stream.next_seq = stream.next_seq.saturating_add(1);
+    stream.messages.insert(
+        seq,
+        JsMessage {
+            subject: target_subject.clone(),
+            seq,
+            data: payload.to_vec(),
+            headers: headers.map(ToOwned::to_owned),
+            time: time.to_owned(),
+            published_at: tokio::time::Instant::now(),
+        },
+    );
+    stream.last_seq = seq;
+    stream.last_ts = Some(time.to_owned());
+    js_trim_stream_limits(stream);
+    if let Some((first_seq, first_message)) = stream.messages.iter().next() {
+        stream.first_seq = *first_seq;
+        stream.first_ts = Some(first_message.time.clone());
+    } else {
+        stream.first_seq = stream.last_seq.saturating_add(1);
+        stream.first_ts = None;
+    }
+    Some(target_subject)
+}
+
+#[derive(Clone)]
+struct JsMirrorQueueItem {
+    source: String,
+    subject: String,
+    headers: Option<Vec<u8>>,
+    payload: Vec<u8>,
+    time: String,
+}
+
+fn js_propagate_mirrors(
+    state: &mut State,
+    origin: &str,
+    subject: &str,
+    headers: Option<&[u8]>,
+    payload: &[u8],
+    time: &str,
+) {
+    let mut queue: Vec<JsMirrorQueueItem> = vec![JsMirrorQueueItem {
+        source: origin.to_owned(),
+        subject: subject.to_owned(),
+        headers: headers.map(ToOwned::to_owned),
+        payload: payload.to_vec(),
+        time: time.to_owned(),
+    }];
+    let mut processed = 0usize;
+    let mut visited: Vec<String> = vec![origin.to_owned()];
+    while processed < queue.len() && processed < 64 {
+        let JsMirrorQueueItem {
+            source,
+            subject: source_subject,
+            headers,
+            payload,
+            time,
+        } = queue[processed].clone();
+        processed += 1;
+        let targets: Vec<String> = state
+            .js_streams
+            .iter()
+            .filter(|(_, stream)| {
+                stream
+                    .config
+                    .get("mirror")
+                    .and_then(Value::as_object)
+                    .is_some_and(|mirror| {
+                        !mirror.get("external").is_some_and(Value::is_object)
+                            && mirror.get("name").and_then(Value::as_str) == Some(source.as_str())
+                    })
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        for target in targets {
+            if visited.contains(&target) {
+                continue;
+            }
+            let copied = state.js_streams.get_mut(&target).and_then(|stream| {
+                js_mirror_copy_message(
+                    stream,
+                    &source,
+                    &source_subject,
+                    headers.as_deref(),
+                    &payload,
+                    &time,
+                )
+            });
+            if let Some(copied_subject) = copied {
+                visited.push(target.clone());
+                js_push_new_messages(state, &target, &copied_subject);
+                js_service_pull_waiters_for_stream(state, &target);
+                queue.push(JsMirrorQueueItem {
+                    source: target,
+                    subject: copied_subject,
+                    headers: headers.clone(),
+                    payload: payload.clone(),
+                    time: time.clone(),
+                });
+            }
+        }
     }
 }
 
@@ -17144,12 +17298,21 @@ impl State {
                 },
             }
         });
-        Some(JsStoreOutcome {
+        let outcome = JsStoreOutcome {
             stream: name,
             seq,
             stored_subject: subject.to_owned(),
             republish,
-        })
+        };
+        js_propagate_mirrors(
+            self,
+            &outcome.stream,
+            &outcome.stored_subject,
+            headers,
+            payload,
+            &time,
+        );
+        Some(outcome)
     }
 }
 

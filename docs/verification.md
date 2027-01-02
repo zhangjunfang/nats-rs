@@ -3,6 +3,10 @@
 验证日期：2027-01-02（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.591.0（JetStream mirror 后续发布的实时复制，S228）
+
+- 新增 websocket 官方差分 `stream_mirror_live_copy_matches_reference_nats_server`（S228，1 normalized event，6 个事件键）：先创建 origin S228O（subjects s228o.>、memory）与 mirror S228M（mirror S228O、memory），再发布 3 条（s228o.a one、s228o.b two 带 X-Keep:v、s228o.a three）；轮询 origin/mirror INFO 至 messages=3，比较 origin_create/mirror_create/publishes/origin_info/mirror_info/mirror_messages（STREAM.MSG.GET seq1..3 移除 time 后 subject/base64 data/hdrs）；修复前 2 个事件键差异（mirror_info、mirror_messages），用 v0.590.0 源码重跑重现同样 2 个差异；74 项 `stream_`（含 S155–S170、S201–S227）通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.591.0`（4,811,264 字节）；证据目录含 all-rust-tests（637 passed）、fmt、clippy、release-build、native-environment。
 ## v0.590.0（JetStream mirror 流创建时的初始追赶，S227）
 
 - 新增 websocket 官方差分 `stream_mirror_initial_backfill_matches_reference_nats_server`（S227，1 normalized event，6 个事件键）：origin `S227O`（subjects `s227o.>`、memory）发布 3 条（`s227o.a` one、`s227o.b` two 带 X-Keep:v、`s227o.a` three），`origin_info` 轮询至 messages=3 后创建 mirror `S227M`（mirror S227O、memory、无 filter）；轮询 mirror INFO 至 messages=3，并用 STREAM.MSG.GET 读取 seq1..3（移除 time）；比较 origin/publish/mirror_create 摘要、mirror state（messages/first_seq/last_seq/bytes）、顶层 mirror 对象与消息 subject/base64 data/hdrs。修复前 2 个事件键差异（mirror_info、mirror_messages），用 v0.589.0 源码重跑重现同样 2 个差异；73 项 `stream_`（含 S155–S170、S201–S226）通过。
