@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.584.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.585.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S222
+
+- 上游：updateWithAdvisory 在新 retention=interest、消费者为空且 state.Msgs>0 时调用 store.Compact(lastSeq+1)，清空消息、FirstSeq=LastSeq+1、FirstTime 置零并保留 LastSeq；有消费者时不清理而更新消费者 retention/兴趣状态，interest→limits 不清理。候选此前只保存配置，state 未清理。
+- Rust：retention 解析处计算拥有布尔 retention_changed_to_interest；UPDATE 全部校验与资源限额检查后判断 consumers.is_empty() && !messages.is_empty()；取得可变 stream 后 messages.clear、first_seq=last_seq+1、first_ts=None，保持 last_seq/last_ts，再写入 config。
+- 图与说明：[S222-jetstream-stream-update-retention-transition.md](scenarios/S222-jetstream-stream-update-retention-transition.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（20 个事件键：limits→interest 无消费者发布 seq1/2 后清空为 messages=0、first_seq=3、last_seq=2、FirstTime 零；有 durable consumer 保留 messages=2；interest→limits 保留 messages=2）；修复前 2 个差异（a_update_interest、a_info_after），用 v0.584.0 源码重跑重现同样 2 个差异；68 项 stream_（含 S155–S170、S201–S221）与 clippy 通过；lib 80、WebSocket 188→189、总 631、ref 465/1111（official 462 + raw3）、222 场景/1110 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.585.0`（4,775,936 字节）；证据 `artifacts/verification/v0.585.0/native-windows/`。
+- 明确差异：仅单机/单账户 `$G`/memory 配置与发布 API/默认 strict；file Compact 持久化、消费者兴趣状态完整重算、ACK/redelivery、多消费者组合、集群/重启、typed async-nats/leaf/gateway 未覆盖；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S221
 
 - 上游：CREATE 的 `jsa.addStream` 与 UPDATE 的 `configUpdateCheckLocked` 调 `checkAllLimits`→`checkBytesLimits`，按 `js.config.MaxMemory/MaxStore`（显式 `max_memory_store/max_file_store`）与现有流正 `max_bytes` 的 memReserved/storeReserved 检查服务器预留；CREATE 加新流 max_bytes（负值在检查中按 1 字节），UPDATE 只加上调非负差额。超限返回 500/10028 或 500/10047 且在保存前返回。候选此前只投影限额。
@@ -3997,4 +4005,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.584.0`；Rust 总 **630 passed / 0 failed**；参考差分 **464 passed / 0 failed，1110 normalized events**（raw3 + official async-nats 461，S40–S325、S47–S221）；221 场景 / 1105 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53226409700 与标签 `v0.584.0` run 53226415890 均成功（原生 Windows runner，无 WSL/Kiri）；
+- **当前验证基线**：`nats-rs 0.585.0`；Rust 总 **631 passed / 0 failed**；参考差分 **465 passed / 0 failed，1111 normalized events**（raw3 + official async-nats 462，S40–S325、S47–S222）；222 场景 / 1110 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。

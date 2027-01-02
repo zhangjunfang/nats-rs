@@ -2,9 +2,9 @@
 
 状态：执行规划；目标未改变、仍未达到 1.0。用户已选择继续完整 1:1，不接受缩小发布范围。
 
-## 已验证基线（v0.584.0）
+## 已验证基线（v0.585.0）
 
-- Rust 测试 **630** 通过；参考差分 **464** 测试 / **1110** normalized events；官方 async-nats harness **461** 个，S40–S325、S47–S221（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
+- Rust 测试 **631** 通过；参考差分 **465** 测试 / **1111** normalized events；官方 async-nats harness **462** 个，S40–S325、S47–S222（另含 3 个 raw/进程 harness）。当前约束：仅当前实体机原生Windows验证，不含WSL/Kiri。
 - **v0.517.1 测试稳定性补丁（S66）**：S66 connz 关闭记录场景在关闭 alice 前显式 `alice_main/_alice_extra/_alice_queue.unsubscribe().await` 并 `alice.flush().await`，避免 UNSUB 与 close 竞态导致 closed 记录 `s66-alice` 的 `subscriptions` 偶发 3 与官方 0 的差异（v0.517.0 main run 52817062835 失败、tag run 52817072294 成功）；生产代码、事件内容与计数（561/397/1043、154 场景/770 图）不变；S66 定向连续 5 次通过；证据 `artifacts/verification/v0.517.1/native-windows/`。
 - **v0.508.1 测试稳定性补丁（S79）**：S79 场景原以 drop(sub_b) 尽力 UNSUB 后立即关闭 client_b，closed 记录中 s79-b 的 subscriptions 出现 0/null 与 1/["s79.b"] 差异（v0.508.0 main run 52745450495 失败，tag run 52745462431 成功）；改为显式 `sub_b.unsubscribe().await` + `client_b.flush().await` 再关闭；生产代码、事件内容与计数（551/387/1033、145 场景/725 图）不变，S79 定向连续 3 次通过。
 - **v0.506.1 测试稳定性补丁（S137）**：`tests/websocket.rs` 新增 `s137_wait_ok_settled`，在记录 S137 `ok_info` 前以 10s 预算/20ms 间隔轮询 CONSUMER.INFO 直到最终状态；v0.506.0 tag run 52731448650 的 `pull_request_limits_match_reference_nats_server` 失败中 reference `ok_info` 为 `ack_floor=0/num_ack_pending=2/delivered=2`，候选已 `ack_floor=2/num_ack_pending=0`；main run 52731440947 成功；生产代码、事件内容与计数（549/385/1031、143 场景/715 图）不变。
@@ -13,7 +13,7 @@
 - **v0.500.1 测试稳定性补丁**：connect_with_timeout（参考/候选进程启动或重启后的 TCP 端口就绪等待）由 8s 扩大到 30s，覆盖文件存储重启在负载较高的 Windows runner 上恢复较慢的情况（v0.500.0 main run 52679104649 的 S223 失败 port 49397 did not become ready: connection timed out）；生产代码、事件内容与计数（541/379/1025、137 场景/685 图）不变。
 - v0.446.1 仅修正 S81 官方差分测试对运行时 `/varz.cpu` 的精确比较，改为 `cpu_is_number` 类型比较；生产代码、事件内容与计数不变。
 - 官方 reference 固定 nats-server v2.15.4 Windows 原生 exe，SHA256 `11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29`。
-- 原生 Windows 干净证据在 `artifacts/verification/v0.584.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s237-runtime`；无 WSL/Kiri）。
+- 原生 Windows 干净证据在 `artifacts/verification/v0.585.0/`（使用全新工作区干净 TEMP/TMP `F:\DSH-code\.tmp\native-s238-runtime`；无 WSL/Kiri）。
 - **v0.483.1 测试稳定性补丁（S120/S110）**：S120 初始消息发布间增加 100ms 间隔，保证 Windows 时间戳严格递增；S110 stream_info 测试等待官方 JetStream publish ack 后再 delete seq2；生产代码、事件内容与计数不变；v0.483.0 tag CI 失败原因即这两处托管 runner 时序。
 - **v0.462.1 测试稳定性补丁（S43）**：`run_s43_suite` 在两次 `raw.ack` 后调用 `wait_s43_ack_state` 轮询 `/jsz?consumers=1`，等待 `ack_floor` 1/1 与 2/2、`num_ack_pending=0`、`num_pending` 1/0 后再记录正式 observed event，消除 ACK 处理与 `/jsz` 快照竞态；生产代码/事件/计数不变，S43 定向官方差分连续 10 次通过。
 - **v0.458.1 测试稳定性补丁（S65）**：`closed_connz_raw_ring2` 读取 PONG 后 `shutdown()` 写半部发送 FIN、读取至服务端 EOF 后再 drop，避免 Windows 在未读接收数据时产生 RST 造成的关闭原因抖动；生产代码/事件/计数不变，S65 定向官方差分连续 10 次通过。
@@ -24,6 +24,12 @@
 
 - v0.435.1 仅扩大既有 `allow_responses_permissions_match_reference_nats_server` 差分的 request_timeout、订阅/发布违规事件和观察等待窗口，事件内容与生产代码不变，用于消除托管 runner 时序抖动；能力边界与 S70 相同。
 
+### 里程碑（S222，JetStream STREAM.UPDATE retention 切换与无消费者清空）
+
+- **缺口**：上游 updateWithAdvisory 在新 retention=interest、无消费者且 state.Msgs>0 时执行 store.Compact(lastSeq+1)，清空消息、FirstSeq=LastSeq+1、FirstTime 零并保留 LastSeq；有消费者或切回 limits 不清理。候选此前只保存 retention 配置，state 不变。
+- **实现**：retention 解析处计算拥有布尔 retention_changed_to_interest；UPDATE 全部校验及资源限额后判断 consumers.is_empty() && !messages.is_empty()；取得可变 stream 后 messages.clear、first_seq=last_seq+1、first_ts=None，保持 last_seq/last_ts，再写入 config。
+- **验证**：新增 websocket `stream_update_retention_transition_matches_reference_nats_server`（S222，1 normalized event，20 个事件键）：limits→interest 无消费者发布 2 条后清空为 messages=0、first_seq=3、last_seq=2、FirstTime 零；有 durable consumer 与 interest→limits 均保留消息；修复前 2 个事件差异（UPDATE 响应与 INFO），回退 v0.584.0 源码重现；68 项 stream_（含 S155–S170、S201–S221）与 clippy 通过；全量 631、参考 465/1111（official 462 + raw3）、222 场景/1110 图。
+- **边界**：仅单机、单账户 `$G`、memory 配置/发布 API、默认 strict；file Compact 持久化、消费者兴趣状态完整重算、ACK/redelivery、多消费者组合、集群/重启、typed async-nats/leaf/gateway 未覆盖，不代表 1.0。
 ### 里程碑（S221，JetStream STREAM.CREATE/UPDATE 显式内存与存储资源限额）
 
 - **缺口**：上游 checkAllLimits/checkBytesLimits 比较服务器 memReserved/storeReserved 与 js.config.MaxMemory/MaxStore；CREATE 加新流 max_bytes（负值按 1 字节），UPDATE 只加上调差额；超限 500/10028 或 500/10047。候选此前仅投影限额，未执行检查。

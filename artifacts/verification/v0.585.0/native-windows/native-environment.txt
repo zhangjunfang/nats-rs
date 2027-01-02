@@ -1,0 +1,19 @@
+native Windows; no WSL/Kiri
+date: 2027-01-02 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.585.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s238-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 631 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket189 main0)
+reference differential: 465 passed / 0 failed, 1111 normalized events (official async-nats 462 + raw3)
+v0.585.0 scope: S222 STREAM.UPDATE retention transition to interest with no consumers compacts stored messages.
+S222 upstream basis: updateWithAdvisory checks ocfg.Retention != cfg.Retention after storing the new config. When the new retention is InterestPolicy, there are no consumers, and state.Msgs > 0, it calls store.Compact(ss.LastSeq + 1). In the memStore Compact branch where seq exceeds LastSeq, all messages and bytes are cleared, FirstSeq becomes seq, FirstTime becomes zero, and LastSeq becomes seq-1, so passing LastSeq+1 keeps LastSeq. With consumers, the store is not compacted; each consumer retention is updated and interest state is checked. Switching from interest back to limits does not compact. UPDATE responses and later STREAM.INFO must reflect the cleared messages, advanced FirstSeq, preserved LastSeq, and zero FirstTime. The candidate previously saved the new retention config without clearing stored messages or FirstSeq.
+S222 implementation: compute an owned retention_changed_to_interest boolean when parsing retention. After all UPDATE validation and resource limit checks and before borrowing the mutable stream, compute compact_interest_messages as retention_changed_to_interest && consumers.is_empty() && !messages.is_empty(). After acquiring the mutable stream, clear messages, set first_seq to last_seq+1, and set first_ts to None while keeping last_seq and last_ts, then write the final subjects/config. Other UPDATE validation paths remain unchanged.
+S222 test: official async-nats differential stream_update_retention_transition_matches_reference_nats_server, one normalized event with 20 keys. S222A is a limits stream; publish seq 1 and 2, INFO shows messages 2, first_seq 1, last_seq 2. UPDATE to interest returns state and INFO messages 0, first_seq 3, last_seq 2, first_ts zero. S222B is a limits stream with durable pull consumer C222B; publish two messages and UPDATE to interest leaves messages 2 and first_seq 1. S222C starts as an interest stream with durable pull consumer C222C; publish two messages and UPDATE to limits leaves messages 2 and first_seq 1. The S222 projection adds state messages, first_seq, last_seq, and a first_ts-zero boolean to the S218 view.
+S222 sensitivity: before the fix 2 event keys differ: a_update_interest and a_info_after, where the candidate still reports messages 2 and first_seq 1 while the reference reports messages 0, first_seq 3, last_seq 2. The consumer retention and interest-to-limits controls already matched. Rerunning against the v0.584.0 HEAD source reproduces the same 2 differences. Restored source passes S222, all 68 stream_ websocket tests (including S155-S170 and S201-S221) and clippy.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.585.0 size 4775936 bytes
+scenario documents: 222 scenarios / 1110 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+hosted CI: pending

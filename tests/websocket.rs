@@ -46964,6 +46964,294 @@ async fn stream_create_update_resource_limits_match_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s222_stream_view(value: &Value) -> Value {
+    let mut view = s218_stream_view(value);
+    let state = &value["state"];
+    if let Some(object) = view.as_object_mut() {
+        object.insert("state_messages".to_owned(), state["messages"].clone());
+        object.insert("state_first_seq".to_owned(), state["first_seq"].clone());
+        object.insert("state_last_seq".to_owned(), state["last_seq"].clone());
+        object.insert(
+            "state_first_ts_zero".to_owned(),
+            Value::Bool(state["first_ts"] == "0001-01-01T00:00:00Z"),
+        );
+    }
+    view
+}
+
+async fn s222_stream_request(client: &async_nats::Client, subject: &str, payload: &str) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::from(payload.to_owned()))
+        .await
+        .expect("official async-nats S222 raw request");
+    let value: Value = serde_json::from_slice(&response.payload).unwrap_or(Value::Null);
+    s222_stream_view(&value)
+}
+
+async fn s222_stream_info(client: &async_nats::Client, name: &str) -> Value {
+    s222_stream_request(client, &format!("$JS.API.STREAM.INFO.{name}"), "").await
+}
+
+async fn s222_update_retention_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s222-stream-retention-transition")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S222 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut event = serde_json::Map::new();
+
+    event.insert(
+        "a_create".to_owned(),
+        s222_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S222A",
+            r#"{"name":"S222A","subjects":["s222a.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_publish_1".to_owned(),
+        js_publish_outcome(&jetstream, "s222a.one", None, b"one").await,
+    );
+    event.insert(
+        "a_publish_2".to_owned(),
+        js_publish_outcome(&jetstream, "s222a.two", None, b"two").await,
+    );
+    event.insert(
+        "a_info_before".to_owned(),
+        s222_stream_info(&client, "S222A").await,
+    );
+    event.insert(
+        "a_update_interest".to_owned(),
+        s222_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S222A",
+            r#"{"name":"S222A","subjects":["s222a.>"],"storage":"memory","retention":"interest"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "a_info_after".to_owned(),
+        s222_stream_info(&client, "S222A").await,
+    );
+
+    event.insert(
+        "b_create".to_owned(),
+        s222_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S222B",
+            r#"{"name":"S222B","subjects":["s222b.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    let stream = jetstream
+        .get_stream("S222B")
+        .await
+        .expect("official async-nats S222 get S222B");
+    stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C222B".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "s222b.>".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S222 create S222B consumer");
+    event.insert("b_consumer_created".to_owned(), Value::Bool(true));
+    event.insert(
+        "b_publish_1".to_owned(),
+        js_publish_outcome(&jetstream, "s222b.one", None, b"one").await,
+    );
+    event.insert(
+        "b_publish_2".to_owned(),
+        js_publish_outcome(&jetstream, "s222b.two", None, b"two").await,
+    );
+    event.insert(
+        "b_info_before".to_owned(),
+        s222_stream_info(&client, "S222B").await,
+    );
+    event.insert(
+        "b_update_interest".to_owned(),
+        s222_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S222B",
+            r#"{"name":"S222B","subjects":["s222b.>"],"storage":"memory","retention":"interest"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "b_info_after".to_owned(),
+        s222_stream_info(&client, "S222B").await,
+    );
+
+    event.insert(
+        "c_create".to_owned(),
+        s222_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S222C",
+            r#"{"name":"S222C","subjects":["s222c.>"],"storage":"memory","retention":"interest"}"#,
+        )
+        .await,
+    );
+    let stream = jetstream
+        .get_stream("S222C")
+        .await
+        .expect("official async-nats S222 get S222C");
+    stream
+        .create_consumer(async_nats::jetstream::consumer::pull::Config {
+            durable_name: Some("C222C".to_owned()),
+            ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+            filter_subject: "s222c.>".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .expect("official async-nats S222 create S222C consumer");
+    event.insert("c_consumer_created".to_owned(), Value::Bool(true));
+    event.insert(
+        "c_publish_1".to_owned(),
+        js_publish_outcome(&jetstream, "s222c.one", None, b"one").await,
+    );
+    event.insert(
+        "c_publish_2".to_owned(),
+        js_publish_outcome(&jetstream, "s222c.two", None, b"two").await,
+    );
+    event.insert(
+        "c_info_before".to_owned(),
+        s222_stream_info(&client, "S222C").await,
+    );
+    event.insert(
+        "c_update_limits".to_owned(),
+        s222_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S222C",
+            r#"{"name":"S222C","subjects":["s222c.>"],"storage":"memory","retention":"limits"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "c_info_after".to_owned(),
+        s222_stream_info(&client, "S222C").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_update_retention_transition_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-update-retention-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S222 stream update retention server");
+    let candidate_events = s222_update_retention_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S222 event count");
+    assert!(
+        candidate_events[0]["a_update_interest"]["error_code"].is_null(),
+        "candidate S222A update should succeed: {}",
+        candidate_events[0]["a_update_interest"]
+    );
+    assert!(
+        candidate_events[0]["b_update_interest"]["error_code"].is_null(),
+        "candidate S222B update should succeed: {}",
+        candidate_events[0]["b_update_interest"]
+    );
+    assert!(
+        candidate_events[0]["c_update_limits"]["error_code"].is_null(),
+        "candidate S222C update should succeed: {}",
+        candidate_events[0]["c_update_limits"]
+    );
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S222");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s222_update_retention_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S222 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.UPDATE retention transition differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S222 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({

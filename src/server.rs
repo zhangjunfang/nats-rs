@@ -15088,6 +15088,7 @@ fn handle_js_api(
             .get("retention")
             .and_then(Value::as_str)
             .unwrap_or("limits");
+        let retention_changed_to_interest = was_retention != retention && retention == "interest";
         if retention != was_retention && (retention == "workqueue" || was_retention == "workqueue")
         {
             return Some(js_error(
@@ -15445,9 +15446,19 @@ fn handle_js_api(
         {
             return Some(error);
         }
+        let compact_interest_messages = retention_changed_to_interest
+            && state
+                .js_streams
+                .get(name)
+                .is_some_and(|stream| stream.consumers.is_empty() && !stream.messages.is_empty());
         let Some(stream) = state.js_streams.get_mut(name) else {
             unreachable!("stream remains present while update is validated");
         };
+        if compact_interest_messages {
+            stream.messages.clear();
+            stream.first_seq = stream.last_seq.saturating_add(1);
+            stream.first_ts = None;
+        }
         if let Some(subjects) = config.get("subjects").and_then(Value::as_array) {
             stream.subjects = subjects
                 .iter()

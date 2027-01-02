@@ -3,6 +3,10 @@
 验证日期：2027-01-02（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.585.0（JetStream STREAM.UPDATE retention 切换与无消费者清空，S222）
+
+- 新增 websocket 官方差分 `stream_update_retention_transition_matches_reference_nats_server`（S222，1 normalized event，20 个事件键）：A（S222A limits）发布 seq1/2 后 UPDATE 为 interest，响应与 INFO 显示 messages=0、first_seq=3、last_seq=2、FirstTime 零；B（S222B limits + durable pull consumer C222B）UPDATE 为 interest 后 messages 保持 2、first_seq=1；C（S222C interest + durable pull consumer C222C）UPDATE 为 limits 后 messages 保持 2、first_seq=1。修复前 2 个差异（a_update_interest、a_info_after），用 v0.584.0 源码重跑重现同样 2 个差异；68 项 `stream_`（含 S155–S170、S201–S221）通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.585.0`（4,775,936 字节）；证据目录含 all-rust-tests（631 passed）、fmt、clippy、release-build、native-environment。
 ## v0.584.0（JetStream STREAM.CREATE/UPDATE 显式内存与存储资源限额，S221）
 
 - 新增 websocket 官方差分 `stream_create_update_resource_limits_match_reference_nats_server`（S221，1 normalized event，16 个事件键）：候选与参考配置 `max_memory_store: 100`、`max_file_store: 150`。内存：S221MA max_bytes=80 成功；S221MB 30 → 500/10028 且 INFO 404；S221MC 20 精确补满成功；S221MD 省略 max_bytes 按 1 字节 → 500/10028 且 INFO 404；UPDATE S221MA 81（旧 80 + 差额 1 超 100）→ 500/10028 且 INFO 保持 80；UPDATE 80 成功。文件：S221FA 100 成功；S221FB 60 → 500/10047 且 INFO 404；S221FC 50 精确补满 150 成功；UPDATE S221FA 101（旧 100 + 差额 1 超 150）→ 500/10047 且 INFO 保持 100；UPDATE 100 成功。修复前 10 个差异（5 个探针与 5 个 INFO/404），用 v0.583.0 源码重跑重现同样 10 个差异；67 项 `stream_`（含 S155–S170、S201–S220）通过。

@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2027-01-02（Asia/Shanghai）
-评估基线：`nats-rs v0.584.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.585.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.585.0 状态更新：JetStream STREAM.UPDATE retention 切换与无消费者清空（S222）
+
+- **缺口与实现**：上游 `updateWithAdvisory` 在 `ocfg.Retention != cfg.Retention` 时，若新 retention 为 `interest`、当前流无消费者且 `state.Msgs > 0`，调用 `store.Compact(lastSeq+1)`；`memStore.compact` 在 seq 超过 LastSeq 时将消息清零、FirstSeq=seq、FirstTime 置零并保留 LastSeq。存在消费者时不执行该清空，而是更新各 consumer 的 retention 并检查兴趣状态；interest→limits 不触发清空。候选此前只保存新 retention 配置，历史消息与 FirstSeq 不变，UPDATE 响应及后续 INFO 的 state 错误。修复：在 retention 解析处计算拥有的布尔 `retention_changed_to_interest`；UPDATE 全部校验与资源限额检查后，统计 `consumers.is_empty() && !messages.is_empty()`；取得可变 stream 后如为真执行 `messages.clear(); first_seq=last_seq+1; first_ts=None`，保持 `last_seq/last_ts`，再写入 subjects/config。其余 UPDATE 校验路径不变。
+- **验证**：新增 websocket 官方差分 `stream_update_retention_transition_matches_reference_nats_server`（S222，1 normalized event，20 个事件键）：S222A limits 流发布 seq1/2 后 UPDATE 为 interest → 响应与 INFO 的 messages=0、first_seq=3、last_seq=2、FirstTime 零；S222B limits 流有 durable pull 消费者时 UPDATE 为 interest，messages 保持 2；S222C interest 流有消费者，UPDATE 为 limits，messages 保持 2。修复前 2 个事件差异（`a_update_interest`、`a_info_after`），用 v0.584.0 源码重跑重现同样 2 个差异；68 项 `stream_`（含 S155–S170、S201–S221）与 clippy 通过。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.585.0`（4,775,936 字节）。
+- **边界**：仅单机、单账户 `$G`、memory stream 配置与发布 API、默认 strict；仅验证 limits→interest 无消费者清空、有消费者保留、interest→limits 保留；未覆盖 file Compact 持久化、清空后的 dedup/消费者兴趣状态完整重建、有消费者时 `checkStateForInterestStream` 的完整 ACK/redelivery 状态、多消费者/过滤器组合、集群复制与重启恢复、typed async-nats 完整路径、cluster/leaf/gateway；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 ## v0.584.0 状态更新：JetStream STREAM.CREATE/UPDATE 显式内存与存储资源限额（S221）
 
 - **缺口与实现**：上游在 CREATE 的 `jsa.addStream` 与 UPDATE 的 `configUpdateCheckLocked` 中执行 `checkAllLimits` → `checkBytesLimits`，按 `js.config.MaxMemory/MaxStore`（显式 `jetstream.max_memory_store/max_file_store`）与 `js.memReserved/storeReserved`（现有流正 `max_bytes` 之和）检查服务器预留；CREATE 的 `addBytes=cfg.MaxBytes` 在负值时按 1 字节（省略 max_bytes 的 -1 在边界按 1），UPDATE 只加 `max(新,0)-max(旧,0)` 的非负差额；超限分别返回 500/10028 `insufficient memory resources available` 与 500/10047 `insufficient storage resources available`，且在保存前返回。候选此前仅投影限额，未执行检查。修复：新增 `js_validate_stream_server_limits(kind, config, streams, replaced, shared)`，按 storage 选择显式限额，使用 `js_reserved_bytes` 与 create/update add_bytes 规则，超限返回对应错误；CREATE 在跨流校验后、插入 JsStream 前调用；UPDATE 在 S218/S219 校验后、提交前调用；失败不创建/不写入。
