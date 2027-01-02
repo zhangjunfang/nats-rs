@@ -17,4 +17,4 @@ S223 sensitivity: before the fix 2 event keys differ: a_update_interest and a_in
 final source checks: the test-only nested format! lint found by the first clippy pass was rewritten without changing behavior; the final full clean run and final fmt/clippy/release evidence all correspond to the final source. total 632 passed / 0 failed, WebSocket 190, reference 466/1112.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.586.0 size 4776448 bytes
 scenario documents: 223 scenarios / 1115 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53239161058 and tag v0.586.0 run 53239169380 both success; native Windows runner, no WSL/Kiri

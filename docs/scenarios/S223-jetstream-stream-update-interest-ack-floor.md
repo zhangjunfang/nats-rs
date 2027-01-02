@@ -134,6 +134,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.586.0。
 - **覆盖**：26 个事件键；limits→interest 单消费者已 ACK seq1 清理、无 ACK 保留、pending 未 ACK 保留；UPDATE 响应与 INFO state。
 - **未覆盖**：见上方边界；不宣称多消费者组合、workqueue、完整定时重投递/ack 重试状态、file 持久化、集群或重启恢复已覆盖。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.586.0 原生 Windows `main` run 53239161058、标签 `v0.586.0` run 53239169380 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：UPDATE 切到 interest 且存在消费者时按 ACK floor/pending/投递状态清理已满足兴趣条件的消息，pending/未 ACK 保留；修复前 2 个差异，回退 v0.585.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。

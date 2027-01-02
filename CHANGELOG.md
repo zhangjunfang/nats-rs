@@ -9,6 +9,7 @@
 - **计数与构建**：Rust **632 passed / 0 failed**；参考差分 **466 passed / 0 failed，1112 normalized events**（official async-nats 463 + raw3）；223 场景 / 1115 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.586.0`（4,776,448 字节）；证据 `artifacts/verification/v0.586.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream 配置/发布/单消费者 API、默认 strict；仅验证 limits→interest 时单个 durable pull consumer 的已 ACK 清理、无 ACK 保留、pending 保留；未覆盖多消费者/过滤器组合并集、workqueue、完整 `checkStateForInterestStream` 的 ack 重试/多重 pending/定时重投递、file store 持久化、消费者完整状态迁移、cluster、重启恢复、typed async-nats 完整路径与其余 JetStream/P0/Connz/TLS/JWT/operator 缺口；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
+- **托管CI核验**：v0.586.0 原生 Windows `main` run 53239161058、标签 `v0.586.0` run 53239169380 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S223 与全部 632 项测试。
 ## [0.585.0] - 2027-01-02
 
 - **JetStream STREAM.UPDATE retention 切换与无消费者清空（S222）**：上游 `updateWithAdvisory` 在 `ocfg.Retention != cfg.Retention` 时，若新 retention 为 `interest`、当前流无消费者且 `state.Msgs > 0`，调用 `store.Compact(lastSeq+1)`；`memStore.compact` 在 seq 超过 LastSeq 时将消息清零、FirstSeq=seq、FirstTime 置零并保留 LastSeq。存在消费者时不执行该清空，而是更新各 consumer 的 retention 并检查兴趣状态；interest→limits 不触发清空。候选此前只保存新 retention 配置，历史消息与 FirstSeq 不变，UPDATE 响应及后续 INFO 的 state 错误。修复：在 retention 解析处计算拥有的布尔 `retention_changed_to_interest`；UPDATE 全部校验与资源限额检查后，统计 `consumers.is_empty() && !messages.is_empty()`；取得可变 stream 后如为真执行 `messages.clear(); first_seq=last_seq+1; first_ts=None`，保持 `last_seq/last_ts`，再写入 subjects/config。其余 UPDATE 校验路径不变。
