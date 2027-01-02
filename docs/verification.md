@@ -7,6 +7,7 @@
 
 - 新增 websocket 官方差分 `stream_update_max_msg_size_max_payload_fallback_matches_reference_nats_server`（S225，1 normalized event，10 个事件键）：候选与参考配置 `max_payload: 512`。A 创建 max_msg_size=1000，暂停 push 限速消费者 C225A（deliver_subject s225delivera、filter s225a.>、rate_limit=8bps），发布 10 条后 UPDATE 省略 max_msg_size（最终 -1），burst 回退 512，2 秒窗口参考允许 9 条（候选修复前 1MiB 放行 10 条）；B UPDATE 显式 max_msg_size=1000，正 max_msg_size 优先，双方允许 10 条。修复前 1 个差异（a_fetch_count），用 v0.587.0 源码重跑重现同样 1 个差异；71 项 `stream_`（含 S155–S170、S201–S224）通过。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.588.0`（4,776,448 字节）；证据目录含 all-rust-tests（634 passed）、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53251205266、标签 `v0.588.0` run 53251207945 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 ## v0.587.0（JetStream STREAM.UPDATE max_msg_size 与限速消费者 burst，S224）
 
 - 新增 websocket 官方差分 `stream_update_max_msg_size_rate_burst_matches_reference_nats_server`（S224，1 normalized event，20 个事件键）：A（S224A）创建 max_msg_size=1000，暂停 push 限速消费者 C224A（deliver_subject=s224delivera、filter s224a.>、rate_limit=8bps、pause_until 未来 60s），发布 6 条后 UPDATE 为 max_msg_size=100，订阅并 resume，2 秒窗口参考仅 1 条（候选旧 burst 6 条）；B（S224B）初始 100 升到 1000，保留旧 tokens，窗口仍 1 条。修复前 1 个差异（a_fetch_count），用 v0.586.0 源码重跑重现同样 1 个差异；70 项 `stream_`（含 S155–S170、S201–S223）通过。

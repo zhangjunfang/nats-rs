@@ -112,6 +112,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.588.0。
 - **覆盖**：10 个事件键；max_payload=512、stream max_msg_size 省略（-1）回退后 2 秒窗口 9 条、显式 1000 优先时 10 条；暂停/恢复 push 与发布结果。
 - **未覆盖**：见上方边界；不宣称账户级 mpay、MaxPayload<=0 兜底、消费者创建/更新回退独立差分、file、集群或重启恢复已覆盖。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.588.0 原生 Windows `main` run 53251205266、标签 `v0.588.0` run 53251207945 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：burst 回退按上游顺序使用服务器 max_payload；修复前 1 个差异，回退 v0.587.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。

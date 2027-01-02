@@ -9,6 +9,7 @@
 - **计数与构建**：Rust **634 passed / 0 failed**；参考差分 **468 passed / 0 failed，1114 normalized events**（official async-nats 465 + raw3）；225 场景 / 1125 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.588.0`（4,776,448 字节）；证据 `artifacts/verification/v0.588.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream 配置/发布/暂停 push 消费者 API、默认 strict；仅验证 STREAM.UPDATE 将 max_msg_size 变为非正值时的服务器 MaxPayload 回退与正 max_msg_size 优先；未覆盖账户级 mpay、服务器 MaxPayload<=0 的 MAX_PAYLOAD_SIZE 回退、rate_limit=0、多消费者、pull 限速、消费者创建/更新回退的独立差分、long-term token refill、file store、集群/重启、typed async-nats 完整路径与其余 JetStream/P0/Connz/TLS/JWT/operator 缺口；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
+- **托管CI核验**：v0.588.0 原生 Windows `main` run 53251205266、标签 `v0.588.0` run 53251207945 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S225 与全部 634 项测试。
 ## [0.587.0] - 2027-01-02
 
 - **JetStream STREAM.UPDATE max_msg_size 与限速消费者 burst（S224）**：上游 `updateWithAdvisory` 在 `cfg.MaxMsgSize != ocfg.MaxMsgSize` 时遍历全部消费者并调用 `o.setRateLimit(o.cfg.RateLimit)`。`setRateLimit` 对 `rate_limit_bps > 0` 以 stream `MaxMsgSize` 重算 burst（否则账户 mpay/MaxPayload，仍无效则 MAX_PAYLOAD_SIZE），已有 limiter 原地更新 limit/burst 并保留当前 tokens，不重新灌满。候选此前只在消费者创建或其 `rate_limit_bps` 变更时设置 `rate_burst`，STREAM.UPDATE 改 `max_msg_size` 不刷新限速消费者 burst，收紧后仍按旧大 burst 立即投递。修复：UPDATE 提交前比较旧/新 `max_msg_size` 并计算 `new_rate_burst`（`max_msg_size>0` 否则 1MiB）；取得可变 stream 后遍历消费者，仅处理 `config.rate_limit_bps>0`；`rate_tokens` 未初始化时先设为旧 `rate_burst` 并刷新 `rate_last_refill`，再写入 `rate_burst=new_rate_burst`，保留已有 tokens/rate_bps。
