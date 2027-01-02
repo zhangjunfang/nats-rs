@@ -150,6 +150,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.584.0。
 - **覆盖**：16 个事件键；显式 100/150 限额下的内存/文件 CREATE 超限、精确补满、无 max_bytes 的 1 字节检查、UPDATE 上调差额拒绝与 INFO 不变、UPDATE 同值合法控制。
 - **未覆盖**：见上方边界；不宣称未配置时的动态默认容量、账户级/tiered limits、`max_streams`/`max_consumers`/`max_bytes_required`、实际磁盘可用空间、file 崩溃恢复或 typed async-nats 完整路径已覆盖。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.584.0 原生 Windows `main` run 53226409700、标签 `v0.584.0` run 53226415890 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：显式服务器内存/文件上限现按上游规则约束 stream CREATE 与 UPDATE，超限错误在提交前返回；修复前 10 个差异，回退 v0.583.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。
