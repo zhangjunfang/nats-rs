@@ -48211,6 +48211,200 @@ async fn stream_source_status_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s227_stream_view(value: &Value) -> Value {
+    let state = &value["state"];
+    json!({
+        "error_present": value.get("error").is_some(),
+        "state_messages": state["messages"],
+        "state_first_seq": state["first_seq"],
+        "state_last_seq": state["last_seq"],
+        "state_bytes": state["bytes"],
+        "mirror_present": value.get("mirror").is_some_and(Value::is_object),
+        "mirror": value
+            .get("mirror")
+            .filter(|value| value.is_object())
+            .map(s226_source_view)
+            .unwrap_or(Value::Null),
+        "sources_present": value.get("sources").is_some_and(Value::is_array),
+    })
+}
+
+async fn s227_message_view(client: &async_nats::Client, stream: &str, seq: u64) -> Value {
+    let response = s226_stream_request(
+        client,
+        &format!("$JS.API.STREAM.MSG.GET.{stream}"),
+        &format!(r#"{{"seq":{seq}}}"#),
+    )
+    .await;
+    let mut message = response.get("message").cloned().unwrap_or(Value::Null);
+    if let Some(object) = message.as_object_mut() {
+        object.remove("time");
+    }
+    json!({
+        "error_present": response.get("error").is_some(),
+        "message": message,
+    })
+}
+
+async fn s227_mirror_backfill_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s227-mirror-initial-backfill")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S227 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut event = serde_json::Map::new();
+
+    event.insert(
+        "origin_create".to_owned(),
+        s227_stream_view(
+            &s226_stream_request(
+                &client,
+                "$JS.API.STREAM.CREATE.S227O",
+                r#"{"name":"S227O","subjects":["s227o.>"],"storage":"memory"}"#,
+            )
+            .await,
+        ),
+    );
+    let mut publishes = Vec::new();
+    publishes.push(js_publish_outcome(&jetstream, "s227o.a", None, b"one").await);
+    let mut headers = async_nats::HeaderMap::new();
+    headers.insert("X-Keep", "v");
+    publishes.push(js_publish_outcome(&jetstream, "s227o.b", Some(headers), b"two").await);
+    publishes.push(js_publish_outcome(&jetstream, "s227o.a", None, b"three").await);
+    event.insert("publishes".to_owned(), Value::Array(publishes));
+    let origin_info = s226_wait_info(&client, "S227O", |info| info["state"]["messages"] == 3).await;
+    event.insert("origin_info".to_owned(), s227_stream_view(&origin_info));
+
+    let mirror_create = s226_stream_request(
+        &client,
+        "$JS.API.STREAM.CREATE.S227M",
+        r#"{"name":"S227M","storage":"memory","mirror":{"name":"S227O"}}"#,
+    )
+    .await;
+    event.insert(
+        "mirror_create".to_owned(),
+        json!({
+            "error_present": mirror_create.get("error").is_some(),
+            "mirror_present": mirror_create.get("mirror").is_some_and(Value::is_object),
+            "mirror_name": mirror_create["mirror"]["name"],
+        }),
+    );
+    let mirror_info = s226_wait_info(&client, "S227M", |info| info["state"]["messages"] == 3).await;
+    event.insert("mirror_info".to_owned(), s227_stream_view(&mirror_info));
+    let mut messages = Vec::new();
+    for seq in 1..=3 {
+        messages.push(s227_message_view(&client, "S227M", seq).await);
+    }
+    event.insert("mirror_messages".to_owned(), Value::Array(messages));
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_mirror_initial_backfill_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-mirror-backfill-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S227 mirror backfill server");
+    let candidate_events = s227_mirror_backfill_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S227 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S227");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s227_mirror_backfill_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S227 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate mirror initial backfill differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S227 reference diff");
+    }
+    assert_eq!(
+        candidate_events[0]["mirror_info"]["state_messages"], 3,
+        "candidate S227 mirror should contain three backfilled messages: {}",
+        candidate_events[0]["mirror_info"]
+    );
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({

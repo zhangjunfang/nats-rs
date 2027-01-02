@@ -8367,6 +8367,184 @@ fn js_parse_create(
     Ok((Value::Object(config), subjects))
 }
 
+fn js_mirror_backfill(
+    mirror_stream: &mut JsStream,
+    origin: &JsStream,
+    mirror: &serde_json::Map<String, Value>,
+) {
+    let opt_start_seq = mirror
+        .get("opt_start_seq")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let opt_start_time = mirror
+        .get("opt_start_time")
+        .and_then(Value::as_str)
+        .and_then(|value| {
+            time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).ok()
+        });
+    let filter = mirror
+        .get("filter_subject")
+        .and_then(Value::as_str)
+        .filter(|filter| !filter.is_empty());
+    let transforms: Vec<(String, String)> = mirror
+        .get("subject_transforms")
+        .and_then(Value::as_array)
+        .map(|transforms| {
+            transforms
+                .iter()
+                .filter_map(|transform| {
+                    Some((
+                        transform.get("src")?.as_str()?.to_owned(),
+                        transform.get("dest")?.as_str()?.to_owned(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut next_seq = mirror_stream.next_seq;
+    for message in origin.messages.values() {
+        if opt_start_seq > 0 && message.seq < opt_start_seq {
+            continue;
+        }
+        if let Some(start_time) = opt_start_time {
+            let Ok(message_time) = time::OffsetDateTime::parse(
+                &message.time,
+                &time::format_description::well_known::Rfc3339,
+            ) else {
+                continue;
+            };
+            if message_time < start_time {
+                continue;
+            }
+        }
+        if let Some(filter) = filter {
+            if !subject_matches_filter(&message.subject, filter) {
+                continue;
+            }
+        }
+        let mut subject = message.subject.clone();
+        for (source, destination) in &transforms {
+            if let Some(transformed) = js_transform_subject(source, destination, &message.subject) {
+                subject = transformed;
+                break;
+            }
+        }
+        let seq = next_seq;
+        next_seq = next_seq.saturating_add(1);
+        mirror_stream.messages.insert(
+            seq,
+            JsMessage {
+                subject,
+                seq,
+                data: message.data.clone(),
+                headers: message.headers.clone(),
+                time: message.time.clone(),
+                published_at: message.published_at,
+            },
+        );
+    }
+    if mirror_stream.messages.is_empty() {
+        return;
+    }
+    mirror_stream.next_seq = next_seq;
+    let max_per_subject = mirror_stream
+        .config
+        .get("max_msgs_per_subject")
+        .and_then(Value::as_i64)
+        .unwrap_or(-1);
+    if max_per_subject > 0 {
+        let subjects: Vec<String> = mirror_stream
+            .messages
+            .values()
+            .map(|message| message.subject.clone())
+            .collect();
+        for subject in subjects {
+            loop {
+                let matching: Vec<u64> = mirror_stream
+                    .messages
+                    .values()
+                    .filter(|message| message.subject == subject)
+                    .map(|message| message.seq)
+                    .collect();
+                if matching.len() <= max_per_subject as usize {
+                    break;
+                }
+                if let Some(oldest) = matching.first().copied() {
+                    mirror_stream.messages.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    let max_msgs = mirror_stream
+        .config
+        .get("max_msgs")
+        .and_then(Value::as_i64)
+        .unwrap_or(-1);
+    if max_msgs >= 0 {
+        while mirror_stream.messages.len() as i64 > max_msgs {
+            let Some(oldest) = mirror_stream.messages.keys().next().copied() else {
+                break;
+            };
+            mirror_stream.messages.remove(&oldest);
+        }
+    }
+    let max_bytes = mirror_stream
+        .config
+        .get("max_bytes")
+        .and_then(Value::as_i64)
+        .unwrap_or(-1);
+    if max_bytes >= 0 {
+        let storage = mirror_stream
+            .config
+            .get("storage")
+            .and_then(Value::as_str)
+            .unwrap_or("memory")
+            .to_owned();
+        let mut total_bytes: u64 = mirror_stream
+            .messages
+            .values()
+            .map(|message| {
+                js_storage_record_size(
+                    &storage,
+                    &message.subject,
+                    message.headers.as_deref(),
+                    &message.data,
+                )
+            })
+            .sum();
+        while total_bytes > max_bytes as u64 {
+            let Some(oldest) = mirror_stream.messages.keys().next().copied() else {
+                break;
+            };
+            let Some(removed) = mirror_stream.messages.remove(&oldest) else {
+                break;
+            };
+            total_bytes = total_bytes.saturating_sub(js_storage_record_size(
+                &storage,
+                &removed.subject,
+                removed.headers.as_deref(),
+                &removed.data,
+            ));
+        }
+    }
+    if let Some((first_seq, first_message)) = mirror_stream.messages.iter().next() {
+        mirror_stream.first_seq = *first_seq;
+        mirror_stream.first_ts = Some(first_message.time.clone());
+        mirror_stream.last_seq = *mirror_stream.messages.keys().last().unwrap_or(first_seq);
+        mirror_stream.last_ts = mirror_stream
+            .messages
+            .values()
+            .last()
+            .map(|message| message.time.clone());
+    } else {
+        mirror_stream.first_seq = mirror_stream.next_seq;
+        mirror_stream.first_ts = None;
+        mirror_stream.last_seq = mirror_stream.next_seq.saturating_sub(1);
+    }
+}
+
 fn js_stream_source_active_ns(stream: &JsStream) -> i64 {
     let Ok(created) = time::OffsetDateTime::parse(
         &stream.created,
@@ -14350,7 +14528,7 @@ fn handle_js_api(
         } else {
             (0, 0, 1)
         };
-        let stream = JsStream {
+        let mut stream = JsStream {
             subjects,
             config,
             created: now,
@@ -14365,6 +14543,21 @@ fn handle_js_api(
             last_msg_id: String::new(),
             schedule_next: HashMap::new(),
         };
+        let mirror_backfill = stream
+            .config
+            .get("mirror")
+            .and_then(Value::as_object)
+            .cloned();
+        if let Some(mirror) = mirror_backfill {
+            let external = mirror.get("external").is_some_and(Value::is_object);
+            if !external {
+                if let Some(origin_name) = mirror.get("name").and_then(Value::as_str) {
+                    if let Some(origin) = state.js_streams.get(origin_name) {
+                        js_mirror_backfill(&mut stream, origin, &mirror);
+                    }
+                }
+            }
+        }
         let response = js_stream_info(shared, &stream, false);
         state.js_streams.insert(name.to_owned(), stream);
         return Some(response.to_string().into_bytes());
