@@ -17,4 +17,4 @@ S226 sensitivity: before the fix 12 event keys differ (all create/info/update/li
 boundaries: single server, single account $G, memory streams, no published messages, default strict. Runtime mirror/source replication and tracing, lag advancement, seq, error status, actual external forwarding, multiple source ordering, file store, cluster/restart and typed async-nats full paths are not covered. The candidate active value is approximated from stream creation rather than real consumer setup or message activity; lag is fixed at 0; no seq is emitted; the candidate CREATE response exposes mirror filter_subject immediately while the reference exposes it after setup.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.589.0 size 4785152 bytes
 scenario documents: 226 scenarios / 1130 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53256127394 and tag v0.589.0 run 53256133141 both success; native Windows runner, no WSL/Kiri

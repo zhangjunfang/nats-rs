@@ -9,6 +9,7 @@
 - **计数与构建**：Rust **635 passed / 0 failed**；参考差分 **469 passed / 0 failed，1115 normalized events**（official async-nats 466 + raw3）；226 场景 / 1130 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.589.0`（4,785,152 字节）；证据 `artifacts/verification/v0.589.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream、无消息配置型流、默认 strict；仅验证配置型 mirror/sources 在 CREATE/INFO/UPDATE/LIST 的顶层初始状态投影；未实现运行期 mirror/source 复制与溯源、lag 推进、seq、error 状态、external 实际转发、多 source 顺序、file store、集群/重启、typed async-nats 完整路径；候选 active 由流创建时间近似而非真实活动、lag 固定 0；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 
+- **托管CI核验**：v0.589.0 原生 Windows `main` run 53256127394、标签 `v0.589.0` run 53256133141 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S226 与全部 635 项测试。
 ## [0.588.0] - 2027-01-02
 
 - **JetStream 限速消费者 burst 的 MaxPayload 回退（S225）**：上游 `consumer.setRateLimit` 计算 burst 的顺序为 stream `MaxMsgSize > 0` → 账户 `mpay > 0` → 服务器 `MaxPayload` → MAX_PAYLOAD_SIZE。候选此前在消费者创建、消费者 rate_limit 更新以及 S224 的 STREAM.UPDATE max_msg_size 刷新中，对非正 stream `max_msg_size` 一律硬编码回退 1,048,576，忽略服务器 `max_payload`。修复：新增 `js_consumer_rate_burst(max_msg_size, max_payload)`（>0 优先，否则 max_payload>0，否则 1,048,576），统一替换消费者创建 `initial_rate_burst`、消费者更新 `current_rate_burst` 与 STREAM.UPDATE `new_rate_burst` 三处计算，并传入 `shared.config.max_payload`。
