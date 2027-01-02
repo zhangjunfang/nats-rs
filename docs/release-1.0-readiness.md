@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2027-01-02（Asia/Shanghai）
-评估基线：`nats-rs v0.592.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.593.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.593.0 状态更新：JetStream mirror 的 opt_start、多 transform 与 origin 删除空洞（S230）
+
+- **验证目标与实现核对**：本轮为验证增量，**无生产源码改动**（v0.592.0 源码直接通过）。上游 `trySetupMirrorConsumer` 在 mirror 首次建立且状态为空时按 `opt_start_seq`（`DeliverByStartSequence`/`OptStartSeq`）或 `opt_start_time`（`DeliverByStartTime`/`OptStartTime`）选择起点；首条消息的 origin 序号大于 1 时，`processJetStreamMsg(..., sseq-1, ...)` 在空 store 上通过 `Compact(lseq+1)` 调整起始序号，因此 `first_seq` 即首条匹配消息的 origin 序号；origin 删除的消息不投递，后续投递 `sseq` 跳变由 `skipMsgs` 跳过空洞；`subject_transforms` 的全部 `src` 组成内部消费者过滤，命中后按配置顺序首个匹配 transform 重写 subject，后续发布继续同样处理。S229 的 `js_mirror_backfill`/`js_propagate_mirrors` 已覆盖这些语义。
+- **验证**：新增 websocket 官方差分 `stream_mirror_opt_start_transforms_deleted_gaps_match_reference_nats_server`（S230，1 normalized event，10 个事件键）：origin S230O 发布 seq1..5 后删除 seq2，创建 S230S（`opt_start_seq=3`）、S230T（`s230o.a.*`→`s230x.a`、`s230o.b.*`→`s230x.b`）、S230U（`opt_start_time`=origin seq3 时间），再发布 seq6 `s230o.b.two`；最终 S230S 存 seq3/4/5/6、S230T 存 seq1→`s230x.a`/seq3→`s230x.b`/seq5→`s230x.a`/seq6→`s230x.b`（seq2 删除、seq4 不匹配）、S230U 存 seq3/4/5/6，三者 messages=4、last_seq=6；首次探针仅 `mirror_creates` 因各自 seq3 动态时间字符串不同而差异，归一化 `opt_start_time` 为非空布尔后零差异；76 项 stream_（含 S155–S170、S201–S229）通过。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.593.0`（4,811,776 字节）。
+- **边界**：仅单机、单账户 `$G`、memory stream、默认 strict、同账户无 external mirror；仅验证 `opt_start_seq=3`、`opt_start_time` 等于既有 seq3 时间、两个互不重叠的具体目标 transform、单个 origin 删除空洞（seq2）与追赶后一条实时消息；未覆盖 `opt_start_seq` 超过 last_seq、`opt_start_time` 位于两条消息之间/未来/精度边界、通配符映射函数（`$1`、`split`、`slice` 等）、重叠 transform 优先级、多个 origin 删除/尾部删除、已被 mirror 复制的 origin 消息在 origin 删除后的 mirror 行为、`max_msgs_per_subject`/`max_bytes`、source 运行期溯源、内部 mirror consumer 可见性、mirror 流 interest retention、mirror direct、alternates、external、file store、集群/重启与 typed async-nats 完整路径；mirror 目标流 republish/rollup/schedules/TTL/msg-id 去重与 `Nats-Expected-*`/`Nats-Batch-*` 头未覆盖；候选 CREATE 响应前同步追赶与参考异步消费者建立的时机差异仍在；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.592.0 状态更新：JetStream mirror 的 filter、subject_transforms、limits 与链式复制（S229）
 
 - **缺口与实现**：上游 `processInboundMirrorMsg` 以 `processJetStreamMsg(subj, _EMPTY_, hdr, msg, sseq-1, ts, ...)` 存储，期望 last sequence 为 origin `sseq-1`，因此 mirror 消息序号对齐 origin 序列；消费者过滤或 origin 删除形成的空洞由 `skipMsgs` 跳过，`state.messages` 可小于 `last_seq-first_seq+1`。`trySetupMirrorConsumer` 在无显式 filter 且存在 subject_transforms 时用 transform 源作为内部消费者 filter，只有匹配某 transform 源的消息才进入 mirror；transform 循环首个匹配替换 subject。候选 S227/S228 用连续本地序号存储，并对 transform mirror 复制所有消息（仅变换匹配者）。修复：`js_mirror_backfill` 改为以 origin `message.seq` 存储，transform 非空时至少一个匹配否则跳过，limits 修剪后从剩余消息重算首末；`js_mirror_copy_message` 新增 `origin_seq`，`origin_seq < next_seq` 忽略，transform 非空无匹配返回 None，以 `origin_seq` 存储并令 `next_seq = origin_seq + 1`，更新 `last_seq`/`last_ts`、limits 修剪并重算首末；`js_propagate_mirrors` 与 `JsMirrorQueueItem` 携带 `seq`，`js_store_message` 传入自身存储序号，链式 mirror 以同序号继续传播。

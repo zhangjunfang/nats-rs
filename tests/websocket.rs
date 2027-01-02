@@ -48827,6 +48827,244 @@ async fn stream_mirror_filter_transform_limits_and_chain_match_reference_nats_se
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s230_mirror_opt_start_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s230-mirror-opt-start")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S230 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut event = serde_json::Map::new();
+
+    let origin = s226_stream_request(
+        &client,
+        "$JS.API.STREAM.CREATE.S230O",
+        r#"{"name":"S230O","subjects":["s230o.>"],"storage":"memory"}"#,
+    )
+    .await;
+    event.insert("origin_create".to_owned(), s229_create_summary(&origin));
+
+    let mut publishes = Vec::new();
+    for (subject, payload) in [
+        ("s230o.a.one", &b"t1"[..]),
+        ("s230o.a.two", &b"t2"[..]),
+        ("s230o.b.one", &b"t3"[..]),
+        ("s230o.c.one", &b"t4"[..]),
+        ("s230o.a.three", &b"t5"[..]),
+    ] {
+        publishes.push(js_publish_outcome(&jetstream, subject, None, payload).await);
+    }
+    event.insert("publishes".to_owned(), Value::Array(publishes));
+
+    let delete_second =
+        s226_stream_request(&client, "$JS.API.STREAM.MSG.DELETE.S230O", r#"{"seq":2}"#).await;
+    event.insert(
+        "delete_second".to_owned(),
+        json!({
+            "error_present": delete_second.get("error").is_some(),
+            "success": delete_second["success"],
+        }),
+    );
+    let origin_info = s226_wait_info(&client, "S230O", |info| {
+        info["state"]["messages"] == 4 && info["state"]["last_seq"] == 5
+    })
+    .await;
+    event.insert("origin_info".to_owned(), s227_stream_view(&origin_info));
+    let origin_message =
+        s226_stream_request(&client, "$JS.API.STREAM.MSG.GET.S230O", r#"{"seq":3}"#).await;
+    let start_time = origin_message["message"]["time"]
+        .as_str()
+        .unwrap_or("2000-01-01T00:00:00Z")
+        .to_owned();
+
+    let opt_seq = s226_stream_request(
+        &client,
+        "$JS.API.STREAM.CREATE.S230S",
+        r#"{"name":"S230S","storage":"memory","mirror":{"name":"S230O","opt_start_seq":3}}"#,
+    )
+    .await;
+    let transforms = s226_stream_request(
+        &client,
+        "$JS.API.STREAM.CREATE.S230T",
+        r#"{"name":"S230T","storage":"memory","mirror":{"name":"S230O","subject_transforms":[{"src":"s230o.a.*","dest":"s230x.a"},{"src":"s230o.b.*","dest":"s230x.b"}]}}"#,
+    )
+    .await;
+    let opt_time_payload = format!(
+        r#"{{"name":"S230U","storage":"memory","mirror":{{"name":"S230O","opt_start_time":"{start_time}"}}}}"#
+    );
+    let opt_time =
+        s226_stream_request(&client, "$JS.API.STREAM.CREATE.S230U", &opt_time_payload).await;
+    let mut opt_time_summary = s229_create_summary(&opt_time);
+    if let Some(mirror) = opt_time_summary
+        .get_mut("mirror")
+        .and_then(Value::as_object_mut)
+    {
+        let present = mirror
+            .get("opt_start_time")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty());
+        mirror["opt_start_time"] = Value::Bool(present);
+    }
+    event.insert(
+        "mirror_creates".to_owned(),
+        json!({
+            "opt_seq": s229_create_summary(&opt_seq),
+            "transforms": s229_create_summary(&transforms),
+            "opt_time": opt_time_summary,
+        }),
+    );
+    event.insert(
+        "publish_sixth".to_owned(),
+        js_publish_outcome(&jetstream, "s230o.b.two", None, b"t6").await,
+    );
+
+    let opt_seq_info = s226_wait_info(&client, "S230S", |info| {
+        info["state"]["messages"] == 4 && info["state"]["last_seq"] == 6
+    })
+    .await;
+    let transforms_info = s226_wait_info(&client, "S230T", |info| {
+        info["state"]["messages"] == 4 && info["state"]["last_seq"] == 6
+    })
+    .await;
+    let opt_time_info = s226_wait_info(&client, "S230U", |info| {
+        info["state"]["messages"] == 4 && info["state"]["last_seq"] == 6
+    })
+    .await;
+    event.insert(
+        "final_states".to_owned(),
+        json!({
+            "opt_seq": s227_stream_view(&opt_seq_info),
+            "transforms": s227_stream_view(&transforms_info),
+            "opt_time": s227_stream_view(&opt_time_info),
+        }),
+    );
+    event.insert(
+        "opt_seq_messages".to_owned(),
+        s229_fetch_messages(&client, "S230S", &[1, 2, 3, 4, 5, 6]).await,
+    );
+    event.insert(
+        "transform_messages".to_owned(),
+        s229_fetch_messages(&client, "S230T", &[1, 2, 3, 4, 5, 6]).await,
+    );
+    event.insert(
+        "opt_time_messages".to_owned(),
+        s229_fetch_messages(&client, "S230U", &[1, 2, 3, 4, 5, 6]).await,
+    );
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_mirror_opt_start_transforms_deleted_gaps_match_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-mirror-optstart-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S230 mirror opt_start server");
+    let candidate_events = s230_mirror_opt_start_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S230 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S230");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s230_mirror_opt_start_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S230 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate mirror opt_start/transforms/deleted gaps differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S230 reference diff");
+    }
+    assert_eq!(
+        candidate_events[0]["final_states"]["opt_seq"]["state_messages"], 4,
+        "candidate S230 opt_start_seq mirror should contain four messages"
+    );
+    assert_eq!(
+        candidate_events[0]["final_states"]["transforms"]["state_messages"], 4,
+        "candidate S230 transforms mirror should contain four matching messages"
+    );
+    assert_eq!(
+        candidate_events[0]["final_states"]["opt_time"]["state_messages"], 4,
+        "candidate S230 opt_start_time mirror should contain four messages"
+    );
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({
