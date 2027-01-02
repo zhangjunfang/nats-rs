@@ -8367,6 +8367,67 @@ fn js_parse_create(
     Ok((Value::Object(config), subjects))
 }
 
+fn js_stream_source_active_ns(stream: &JsStream) -> i64 {
+    let Ok(created) = time::OffsetDateTime::parse(
+        &stream.created,
+        &time::format_description::well_known::Rfc3339,
+    ) else {
+        return -1;
+    };
+    let elapsed = time::OffsetDateTime::now_utc() - created;
+    i64::try_from(elapsed.whole_nanoseconds())
+        .unwrap_or(i64::MAX)
+        .max(0)
+}
+
+fn js_stream_source_external(external: &Value) -> Option<Value> {
+    let external = external.as_object()?;
+    Some(serde_json::json!({
+        "api": external.get("api").and_then(Value::as_str).unwrap_or(""),
+        "deliver": external.get("deliver").and_then(Value::as_str).unwrap_or(""),
+    }))
+}
+
+fn js_stream_source_status(stream: &JsStream, source: &Value) -> Value {
+    let mut status = serde_json::Map::new();
+    status.insert(
+        "name".into(),
+        source.get("name").cloned().unwrap_or(Value::Null),
+    );
+    status.insert("lag".into(), serde_json::json!(0));
+    status.insert(
+        "active".into(),
+        serde_json::json!(js_stream_source_active_ns(stream)),
+    );
+    if let Some(filter) = source
+        .get("filter_subject")
+        .and_then(Value::as_str)
+        .filter(|filter| !filter.is_empty())
+    {
+        status.insert("filter_subject".into(), Value::String(filter.to_owned()));
+    }
+    if let Some(transforms) = source
+        .get("subject_transforms")
+        .and_then(Value::as_array)
+        .filter(|transforms| !transforms.is_empty())
+    {
+        let transforms = transforms
+            .iter()
+            .map(|transform| {
+                serde_json::json!({
+                    "src": transform.get("src").cloned().unwrap_or(Value::Null),
+                    "dest": transform.get("dest").cloned().unwrap_or(Value::Null),
+                })
+            })
+            .collect();
+        status.insert("subject_transforms".into(), Value::Array(transforms));
+    }
+    if let Some(external) = source.get("external").and_then(js_stream_source_external) {
+        status.insert("external".into(), external);
+    }
+    Value::Object(status)
+}
+
 fn js_stream_info(shared: &ServerShared, stream: &JsStream, include_created: bool) -> Value {
     let mut value = serde_json::json!({
         "type": "io.nats.jetstream.api.v1.stream_info_response",
@@ -8381,6 +8442,27 @@ fn js_stream_info(shared: &ServerShared, stream: &JsStream, include_created: boo
     });
     if include_created && !shared.config.jetstream_domain.is_empty() {
         value["domain"] = Value::String(shared.config.jetstream_domain.clone());
+    }
+    if let Some(mirror) = stream
+        .config
+        .get("mirror")
+        .filter(|mirror| mirror.is_object())
+    {
+        value["mirror"] = js_stream_source_status(stream, mirror);
+    }
+    if let Some(sources) = stream
+        .config
+        .get("sources")
+        .and_then(Value::as_array)
+        .filter(|sources| !sources.is_empty())
+    {
+        value["sources"] = Value::Array(
+            sources
+                .iter()
+                .filter(|source| source.is_object())
+                .map(|source| js_stream_source_status(stream, source))
+                .collect(),
+        );
     }
     if !include_created {
         value["type"] = Value::String("io.nats.jetstream.api.v1.stream_create_response".into());

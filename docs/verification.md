@@ -3,6 +3,10 @@
 验证日期：2027-01-02（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.589.0（JetStream mirror/sources 顶层运行时状态投影，S226）
+
+- 新增 websocket 官方差分 `stream_source_status_matches_reference_nats_server`（S226，1 normalized event，14 个事件键）：创建 origin S226O、mirror S226M（filter s226o.m.>）、source S226S（filter s226o.s.>）、transform source S226T（s226o.t.*→s226t.out）；对三个非普通流记录 CREATE、轮询 active>=0 后的 INFO、同配置 UPDATE 与 LIST item 的顶层 mirror/sources 摘要（无消息、默认 strict），origin 的 CREATE/INFO 无这两个字段；修复前 12 个事件键差异，用 v0.588.0 源码重跑重现同样 12 个差异；72 项 `stream_`（含 S155–S170、S201–S225）通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.589.0`（4,785,152 字节）；证据目录含 all-rust-tests（635 passed）、fmt、clippy、release-build、native-environment。
 ## v0.588.0（JetStream 限速消费者 burst 的 MaxPayload 回退，S225）
 
 - 新增 websocket 官方差分 `stream_update_max_msg_size_max_payload_fallback_matches_reference_nats_server`（S225，1 normalized event，10 个事件键）：候选与参考配置 `max_payload: 512`。A 创建 max_msg_size=1000，暂停 push 限速消费者 C225A（deliver_subject s225delivera、filter s225a.>、rate_limit=8bps），发布 10 条后 UPDATE 省略 max_msg_size（最终 -1），burst 回退 512，2 秒窗口参考允许 9 条（候选修复前 1MiB 放行 10 条）；B UPDATE 显式 max_msg_size=1000，正 max_msg_size 优先，双方允许 10 条。修复前 1 个差异（a_fetch_count），用 v0.587.0 源码重跑重现同样 1 个差异；71 项 `stream_`（含 S155–S170、S201–S224）通过。

@@ -1,9 +1,15 @@
 # nats-rs 1.0 release 就绪评估
 
 评估日期：2027-01-02（Asia/Shanghai）
-评估基线：`nats-rs v0.588.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
+评估基线：`nats-rs v0.589.0`，对照 `nats-server v2.15.4`（提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`）
 评估目的：判断是否已达到发布 `v1.0.0` 的门槛；只有达到门槛才进入官方多语言客户端测试、全面重构与性能 A/B 阶段。
 
+## v0.589.0 状态更新：JetStream mirror/sources 顶层运行时状态投影（S226）
+
+- **缺口与实现**：上游 `StreamInfo` 顶层包含 `mirror`（`*StreamSourceInfo`）与 `sources`（`[]*StreamSourceInfo`），STREAM.CREATE/UPDATE/LIST/INFO 都通过 `mset.mirrorInfo()`/`mset.sourcesInfo()` 填充；`sourceInfo` 输出 name、lag、active（未收到活动时 -1，否则距最近活动的纳秒时长）、可选 filter_subject、subject_transforms（`{src,dest}`）、external（`{api,deliver}`）与 error，sources 在持久化 source state 存在时补 seq；普通流按 omitempty 省略。候选 `js_stream_info` 此前只输出 config/state/created/ts 等字段，配置了 mirror/sources 的流完全缺少这两个顶层状态对象。修复：新增 `js_stream_source_active_ns`（由 `stream.created` 计算非负纳秒，解析失败 -1）、`js_stream_source_external`（api/deliver 缺省空串）、`js_stream_source_status`（name、lag=0、active，按存在性输出 filter_subject/subject_transforms/external）；`js_stream_info` 在 mirror 为对象时附加 mirror、config.sources 非空时附加 sources，CREATE（include_created=false）/INFO/UPDATE/LIST 四类响应统一生效，普通流保持省略。
+- **验证**：新增 websocket 官方差分 `stream_source_status_matches_reference_nats_server`（S226，1 normalized event，14 个事件键）：创建 origin S226O（无 mirror/sources）、mirror S226M（filter s226o.m.>）、source S226S（filter s226o.s.>）、transform source S226T（s226o.t.*→s226t.out）；各记录 CREATE、轮询 active>=0 后的 INFO、同配置 UPDATE、LIST item 顶层状态摘要；修复前 12 个事件键差异，用 v0.588.0 源码重跑重现同样 12 个差异；72 项 stream_（含 S155–S170、S201–S225）与 clippy 通过。
+- **本机构建**：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.589.0`（4,785,152 字节）。
+- **边界**：仅单机、单账户 `$G`、memory stream、无消息配置型流、默认 strict；仅补齐顶层状态初始投影，未实现运行期 mirror/source 复制/溯源、lag 推进、seq、error 状态、external 实际转发、多 source 顺序、file store、集群/重启与 typed async-nats 完整路径；候选 active 由创建时间近似而非真实消费者 setup/消息活动，lag 固定 0；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ## v0.588.0 状态更新：JetStream 限速消费者 burst 的 MaxPayload 回退（S225）
 
 - **缺口与实现**：上游 `consumer.setRateLimit` 计算 burst 的顺序为 stream `MaxMsgSize > 0` → 账户 `mpay > 0` → 服务器 `MaxPayload` → MAX_PAYLOAD_SIZE。候选此前在消费者创建、消费者 rate_limit 更新以及 S224 的 STREAM.UPDATE max_msg_size 刷新中，对非正 stream `max_msg_size` 一律硬编码回退 1,048,576，忽略服务器 `max_payload`。修复：新增 `js_consumer_rate_burst(max_msg_size, max_payload)`（>0 优先，否则 max_payload>0，否则 1,048,576），统一替换消费者创建 `initial_rate_burst`、消费者更新 `current_rate_burst` 与 STREAM.UPDATE `new_rate_burst` 三处计算，并传入 `shared.config.max_payload`。

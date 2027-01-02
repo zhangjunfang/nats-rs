@@ -47889,6 +47889,328 @@ async fn stream_update_max_msg_size_max_payload_fallback_matches_reference_nats_
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s226_source_view(source: &Value) -> Value {
+    let mut view = serde_json::Map::new();
+    view.insert("present".to_owned(), Value::Bool(source.is_object()));
+    for key in [
+        "name",
+        "lag",
+        "filter_subject",
+        "subject_transforms",
+        "external",
+    ] {
+        if let Some(value) = source.get(key) {
+            view.insert(key.to_owned(), value.clone());
+        }
+    }
+    view.insert(
+        "active_non_negative".to_owned(),
+        Value::Bool(
+            source
+                .get("active")
+                .and_then(Value::as_i64)
+                .is_some_and(|active| active >= 0),
+        ),
+    );
+    Value::Object(view)
+}
+
+fn s226_mirror_create_view(response: &Value) -> Value {
+    let mirror = response.get("mirror").filter(|value| value.is_object());
+    json!({
+        "error_present": response.get("error").is_some(),
+        "mirror_present": mirror.is_some(),
+        "mirror_name": mirror.and_then(|mirror| mirror.get("name")).cloned().unwrap_or(Value::Null),
+        "mirror_lag": mirror.and_then(|mirror| mirror.get("lag")).cloned().unwrap_or(Value::Null),
+    })
+}
+
+fn s226_sources_create_view(response: &Value) -> Value {
+    let sources = response.get("sources").and_then(Value::as_array);
+    let mut items = Vec::new();
+    if let Some(sources) = sources {
+        for source in sources {
+            let mut view = s226_source_view(source);
+            if let Some(object) = view.as_object_mut() {
+                object.remove("active_non_negative");
+            }
+            items.push(view);
+        }
+    }
+    json!({
+        "error_present": response.get("error").is_some(),
+        "sources_present": sources.is_some(),
+        "sources": items,
+    })
+}
+
+fn s226_info_view(response: &Value) -> Value {
+    json!({
+        "error_present": response.get("error").is_some(),
+        "mirror_present": response.get("mirror").is_some_and(Value::is_object),
+        "mirror": response
+            .get("mirror")
+            .filter(|value| value.is_object())
+            .map(s226_source_view)
+            .unwrap_or(Value::Null),
+        "sources_present": response.get("sources").is_some_and(Value::is_array),
+        "sources": response
+            .get("sources")
+            .and_then(Value::as_array)
+            .map(|sources| Value::Array(sources.iter().map(s226_source_view).collect()))
+            .unwrap_or(Value::Null),
+    })
+}
+
+async fn s226_stream_request(client: &async_nats::Client, subject: &str, payload: &str) -> Value {
+    let response = client
+        .request(subject.to_owned(), Bytes::from(payload.to_owned()))
+        .await
+        .expect("official async-nats S226 raw request");
+    serde_json::from_slice(&response.payload).unwrap_or(Value::Null)
+}
+
+async fn s226_wait_info(
+    client: &async_nats::Client,
+    stream: &str,
+    ready: impl Fn(&Value) -> bool,
+) -> Value {
+    let mut info = s226_stream_request(client, &format!("$JS.API.STREAM.INFO.{stream}"), "").await;
+    for _ in 0..30 {
+        if ready(&info) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        info = s226_stream_request(client, &format!("$JS.API.STREAM.INFO.{stream}"), "").await;
+    }
+    info
+}
+
+async fn s226_list_item(client: &async_nats::Client, stream: &str) -> Value {
+    let response = s226_stream_request(client, "$JS.API.STREAM.LIST", r#"{"offset":0}"#).await;
+    response
+        .get("streams")
+        .and_then(Value::as_array)
+        .and_then(|streams| streams.iter().find(|item| item["config"]["name"] == stream))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+async fn s226_stream_source_status_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s226-stream-source-status")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S226 client connects");
+    let mut event = serde_json::Map::new();
+
+    event.insert(
+        "origin_create".to_owned(),
+        s226_info_view(
+            &s226_stream_request(
+                &client,
+                "$JS.API.STREAM.CREATE.S226O",
+                r#"{"name":"S226O","subjects":["s226o.>"],"storage":"memory"}"#,
+            )
+            .await,
+        ),
+    );
+
+    let mirror_payload = r#"{"name":"S226M","storage":"memory","mirror":{"name":"S226O","filter_subject":"s226o.m.>"}}"#;
+    let mirror_create =
+        s226_stream_request(&client, "$JS.API.STREAM.CREATE.S226M", mirror_payload).await;
+    event.insert(
+        "mirror_create".to_owned(),
+        s226_mirror_create_view(&mirror_create),
+    );
+    let mirror_info = s226_wait_info(&client, "S226M", |info| {
+        info["mirror"]["filter_subject"] == "s226o.m.>"
+            && info["mirror"]["active"]
+                .as_i64()
+                .is_some_and(|active| active >= 0)
+    })
+    .await;
+    event.insert("mirror_info".to_owned(), s226_info_view(&mirror_info));
+    event.insert(
+        "mirror_update".to_owned(),
+        s226_info_view(
+            &s226_stream_request(&client, "$JS.API.STREAM.UPDATE.S226M", mirror_payload).await,
+        ),
+    );
+    event.insert(
+        "mirror_list".to_owned(),
+        s226_info_view(&s226_list_item(&client, "S226M").await),
+    );
+
+    let source_payload = r#"{"name":"S226S","storage":"memory","sources":[{"name":"S226O","filter_subject":"s226o.s.>"}]}"#;
+    let source_create =
+        s226_stream_request(&client, "$JS.API.STREAM.CREATE.S226S", source_payload).await;
+    event.insert(
+        "source_create".to_owned(),
+        s226_sources_create_view(&source_create),
+    );
+    let source_info = s226_wait_info(&client, "S226S", |info| {
+        info["sources"][0]["active"]
+            .as_i64()
+            .is_some_and(|active| active >= 0)
+    })
+    .await;
+    event.insert("source_info".to_owned(), s226_info_view(&source_info));
+    event.insert(
+        "source_update".to_owned(),
+        s226_info_view(
+            &s226_stream_request(&client, "$JS.API.STREAM.UPDATE.S226S", source_payload).await,
+        ),
+    );
+    event.insert(
+        "source_list".to_owned(),
+        s226_info_view(&s226_list_item(&client, "S226S").await),
+    );
+
+    let transform_payload = r#"{"name":"S226T","storage":"memory","sources":[{"name":"S226O","subject_transforms":[{"src":"s226o.t.*","dest":"s226t.out"}]}]}"#;
+    let transform_create =
+        s226_stream_request(&client, "$JS.API.STREAM.CREATE.S226T", transform_payload).await;
+    event.insert(
+        "transform_create".to_owned(),
+        s226_sources_create_view(&transform_create),
+    );
+    let transform_info = s226_wait_info(&client, "S226T", |info| {
+        info["sources"][0]["active"]
+            .as_i64()
+            .is_some_and(|active| active >= 0)
+            && info["sources"][0]["subject_transforms"][0]["src"] == "s226o.t.*"
+            && info["sources"][0]["subject_transforms"][0]["dest"] == "s226t.out"
+    })
+    .await;
+    event.insert("transform_info".to_owned(), s226_info_view(&transform_info));
+    event.insert(
+        "transform_update".to_owned(),
+        s226_info_view(
+            &s226_stream_request(&client, "$JS.API.STREAM.UPDATE.S226T", transform_payload).await,
+        ),
+    );
+    event.insert(
+        "transform_list".to_owned(),
+        s226_info_view(&s226_list_item(&client, "S226T").await),
+    );
+
+    event.insert(
+        "origin_info".to_owned(),
+        s226_info_view(&s226_stream_request(&client, "$JS.API.STREAM.INFO.S226O", "").await),
+    );
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_source_status_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-source-status-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S226 stream source status server");
+    let candidate_events = s226_stream_source_status_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S226 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S226");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s226_stream_source_status_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S226 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.INFO mirror/sources status differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S226 reference diff");
+    }
+    assert_eq!(
+        candidate_events[0]["mirror_info"]["mirror_present"], true,
+        "candidate S226 mirror info: {}",
+        candidate_events[0]["mirror_info"]
+    );
+    assert_eq!(
+        candidate_events[0]["source_info"]["sources_present"], true,
+        "candidate S226 source info: {}",
+        candidate_events[0]["source_info"]
+    );
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({
