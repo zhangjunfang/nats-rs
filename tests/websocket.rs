@@ -46374,6 +46374,316 @@ async fn stream_update_subject_overlap_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s220_update_source_semantics_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s220-stream-update-source-semantics")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S220 client connects");
+    let mut event = serde_json::Map::new();
+    let setup: [(&str, &str, &str); 11] = [
+        (
+            "ref_create",
+            "S220REF",
+            r#"{"name":"S220REF","subjects":["s220ref.>"],"storage":"memory"}"#,
+        ),
+        (
+            "a_create",
+            "S220A",
+            r#"{"name":"S220A","subjects":["s220a.>"],"storage":"memory"}"#,
+        ),
+        (
+            "b_create",
+            "S220B",
+            r#"{"name":"S220B","subjects":["s220b.>"],"storage":"memory"}"#,
+        ),
+        (
+            "c_create",
+            "S220C",
+            r#"{"name":"S220C","subjects":["s220c.>"],"storage":"memory"}"#,
+        ),
+        (
+            "d_create",
+            "S220D",
+            r#"{"name":"S220D","subjects":["s220d.>"],"storage":"memory"}"#,
+        ),
+        (
+            "e_create",
+            "S220E",
+            r#"{"name":"S220E","subjects":["s220e.>"],"storage":"memory"}"#,
+        ),
+        (
+            "f_create",
+            "S220F",
+            r#"{"name":"S220F","subjects":["s220f.>"],"storage":"memory"}"#,
+        ),
+        (
+            "g_create",
+            "S220G",
+            r#"{"name":"S220G","subjects":["s220g.>"],"storage":"memory"}"#,
+        ),
+        (
+            "h_create",
+            "S220H",
+            r#"{"name":"S220H","subjects":["s220h.>"],"storage":"memory"}"#,
+        ),
+        (
+            "i_create",
+            "S220I",
+            r#"{"name":"S220I","subjects":["s220i.>"],"storage":"memory"}"#,
+        ),
+        (
+            "j_create",
+            "S220J",
+            r#"{"name":"S220J","subjects":["s220j.>"],"storage":"memory"}"#,
+        ),
+    ];
+    for (key, name, payload) in setup {
+        event.insert(
+            key.to_owned(),
+            s218_stream_request(&client, &format!("$JS.API.STREAM.CREATE.{name}"), payload).await,
+        );
+    }
+    let probes: [(&str, &str, &str, &str); 10] = [
+        (
+            "a_update_invalid_name",
+            "a_info_after_rejected",
+            "S220A",
+            r#"{"name":"S220A","subjects":["s220a.>"],"storage":"memory","sources":[{"name":"bad name"}]}"#,
+        ),
+        (
+            "b_update_duplicate_source",
+            "b_info_after_rejected",
+            "S220B",
+            r#"{"name":"S220B","subjects":["s220b.>"],"storage":"memory","sources":[{"name":"S220REF"},{"name":"S220REF"}]}"#,
+        ),
+        (
+            "c_update_filter_and_transforms",
+            "c_info_after_rejected",
+            "S220C",
+            r#"{"name":"S220C","subjects":["s220c.>"],"storage":"memory","sources":[{"name":"S220REF","filter_subject":"s220c.>","subject_transforms":[{"src":"s220c.>","dest":"s220c.out"}]}]}"#,
+        ),
+        (
+            "d_update_invalid_filter",
+            "d_info_after_rejected",
+            "S220D",
+            r#"{"name":"S220D","subjects":["s220d.>"],"storage":"memory","sources":[{"name":"S220REF","filter_subject":"foo..bar"}]}"#,
+        ),
+        (
+            "e_update_transform_invalid_src",
+            "e_info_after_rejected",
+            "S220E",
+            r#"{"name":"S220E","subjects":["s220e.>"],"storage":"memory","sources":[{"name":"S220REF","subject_transforms":[{"src":"foo..bar","dest":"x"}]}]}"#,
+        ),
+        (
+            "f_update_transform_invalid_dest",
+            "f_info_after_rejected",
+            "S220F",
+            r#"{"name":"S220F","subjects":["s220f.>"],"storage":"memory","sources":[{"name":"S220REF","subject_transforms":[{"src":"s220f.old","dest":"bad..dest"}]}]}"#,
+        ),
+        (
+            "g_update_transform_overlap",
+            "g_info_after_rejected",
+            "S220G",
+            r#"{"name":"S220G","subjects":["s220g.>"],"storage":"memory","sources":[{"name":"S220REF","subject_transforms":[{"src":"s220g.a.>","dest":"s220g.x.>"},{"src":"s220g.a.b","dest":"s220g.y"}]}]}"#,
+        ),
+        (
+            "h_update_consumer_bad_name",
+            "h_info_after_rejected",
+            "S220H",
+            r#"{"name":"S220H","subjects":["s220h.>"],"storage":"memory","sources":[{"name":"S220REF","consumer":{"name":"bad name","deliver_subject":"s220h.deliver"}}]}"#,
+        ),
+        (
+            "i_update_duplicate_consumer",
+            "i_info_after_rejected",
+            "S220I",
+            r#"{"name":"S220I","subjects":["s220i.>"],"storage":"memory","sources":[{"name":"S220REF","consumer":{"name":"C220","deliver_subject":"s220i.one"},"subject_transforms":[{"src":"s220i.a.>","dest":"s220i.x.>"}]},{"name":"S220REF","consumer":{"name":"C220","deliver_subject":"s220i.two"},"subject_transforms":[{"src":"s220i.b.>","dest":"s220i.y.>"}]}]}"#,
+        ),
+        (
+            "j_update_with_schedules",
+            "j_info_after_rejected",
+            "S220J",
+            r#"{"name":"S220J","subjects":["s220j.>"],"storage":"memory","sources":[{"name":"S220REF"}],"allow_msg_schedules":true}"#,
+        ),
+    ];
+    for (key, info_key, name, payload) in probes {
+        event.insert(
+            key.to_owned(),
+            s218_stream_request(&client, &format!("$JS.API.STREAM.UPDATE.{name}"), payload).await,
+        );
+        event.insert(info_key.to_owned(), s218_stream_info(&client, name).await);
+    }
+    event.insert(
+        "valid_stream_create".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.CREATE.S220VALID",
+            r#"{"name":"S220VALID","subjects":["s220valid.>"],"storage":"memory"}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "valid_update".to_owned(),
+        s218_stream_request(
+            &client,
+            "$JS.API.STREAM.UPDATE.S220VALID",
+            r#"{"name":"S220VALID","subjects":["s220valid.>"],"storage":"memory","sources":[{"name":"S220REF"}]}"#,
+        )
+        .await,
+    );
+    event.insert(
+        "valid_info".to_owned(),
+        s218_stream_info(&client, "S220VALID").await,
+    );
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_update_source_semantics_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-stream-update-source-semantics-{}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S220 stream update source semantics server");
+    let candidate_events = s220_update_source_semantics_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S220 event count");
+    for key in [
+        "ref_create",
+        "a_create",
+        "b_create",
+        "c_create",
+        "d_create",
+        "e_create",
+        "f_create",
+        "g_create",
+        "h_create",
+        "i_create",
+        "j_create",
+        "valid_stream_create",
+        "valid_update",
+    ] {
+        assert!(
+            candidate_events[0][key]["error_code"].is_null(),
+            "candidate S220 setup/control {key} should succeed: {}",
+            candidate_events[0][key]
+        );
+    }
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S220");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s220_update_source_semantics_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        for key in [
+            "ref_create",
+            "a_create",
+            "b_create",
+            "c_create",
+            "d_create",
+            "e_create",
+            "f_create",
+            "g_create",
+            "h_create",
+            "i_create",
+            "j_create",
+            "valid_stream_create",
+            "valid_update",
+        ] {
+            assert!(
+                reference_events[0][key]["error_code"].is_null(),
+                "reference S220 setup/control {key} should succeed: {}",
+                reference_events[0][key]
+            );
+        }
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S220 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.UPDATE source semantics differ from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S220 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({

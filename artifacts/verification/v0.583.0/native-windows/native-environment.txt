@@ -1,0 +1,19 @@
+native Windows; no WSL/Kiri
+date: 2027-01-02 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.583.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s236-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 629 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket187 main0)
+reference differential: 463 passed / 0 failed, 1109 normalized events (official async-nats 460 + raw3)
+v0.583.0 scope: S220 STREAM.UPDATE source semantic validation.
+S220 upstream basis: jsStreamUpdateRequest calls checkStreamCfg and configUpdateCheckLocked calls checkStreamCfgLocked, so UPDATE runs the same source semantic checks as CREATE. Sources with allow_msg_schedules return 400/10187. For each source, an invalid asset name returns 400/10141; duplicate composeIName returns 400/10140; filter_subject with subject_transforms returns 400/10144; an invalid filter_subject or transform src returns 400/10145; ValidateMapping failure returns 400/10146; overlapping transforms return 400/10147. An invalid source consumer returns 400/10215 and a duplicate composeCName returns 400/10216. UPDATE errors use stream_update_response and occur before subjects/config are committed.
+S220 implementation: js_parse_create already called js_validate_stream_source_semantics, while UPDATE only called js_validate_stream_create_config_fields for type validation and then merged the config. UPDATE now calls js_validate_stream_source_semantics(kind, &config) after merging, normalizing source times and validating object fields, and before duplicate_window and schedules/rollup defaulting. Semantic errors return immediately without writing subjects or config. S218 cross-stream validation, S219 subject overlap validation, S217 mirror_direct normalization and the CREATE path remain unchanged.
+S220 test: official async-nats differential stream_update_source_semantics_matches_reference_nats_server, one normalized event with 34 keys. S220REF and ten independent memory streams S220A through S220J are created so an erroneously accepted UPDATE cannot contaminate later probes. Ten UPDATE probes cover invalid source name (bad name), duplicate source configuration, filter plus transforms, invalid filter foo..bar, transform invalid source foo..bar, invalid destination bad..dest, overlapping transforms, consumer name bad name, duplicate consumer C220 across two sources, and sources with allow_msg_schedules=true. After each rejected UPDATE the corresponding STREAM.INFO is queried to confirm old config and sources remain unchanged. A valid control stream S220VALID updates to sources [{name:S220REF}] successfully and its INFO shows the sources.
+S220 sensitivity: before the fix 20 event keys differ: the ten a_update_* through j_update_* probes and their ten a_info_after_rejected through j_info_after_rejected checks. The valid_update and valid_info controls already matched. Rerunning against the v0.582.0 HEAD source reproduces the same 20 differences. Restored source passes S220, all 66 stream_ websocket tests (including S155-S170 and S201-S219) and clippy.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.583.0 size 4773888 bytes
+scenario documents: 220 scenarios / 1100 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+hosted CI: pending

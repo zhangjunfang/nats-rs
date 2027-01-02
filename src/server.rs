@@ -14963,6 +14963,9 @@ fn handle_js_api(
         {
             return Some(error);
         }
+        if let Err(error) = js_validate_stream_source_semantics(kind, &config) {
+            return Some(error);
+        }
         let duplicate_window_is_zero = config
             .get("duplicate_window")
             .and_then(Value::as_i64)
