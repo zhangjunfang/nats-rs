@@ -47460,6 +47460,215 @@ async fn stream_update_interest_ack_floor_matches_reference_nats_server() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+async fn s224_delivery_count(subscriber: &mut async_nats::Subscriber, budget: Duration) -> usize {
+    let deadline = tokio::time::Instant::now() + budget;
+    let mut count = 0;
+    loop {
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            break;
+        }
+        match tokio::time::timeout(deadline - now, subscriber.next()).await {
+            Ok(Some(_)) => count += 1,
+            _ => break,
+        }
+    }
+    count
+}
+
+async fn s224_max_msg_size_rate_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s224-stream-max-msg-size-rate-burst")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S224 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut event = serde_json::Map::new();
+    for (prefix, stream_name, consumer_name, initial_size, updated_size) in [
+        ("a", "S224A", "C224A", 1000, 100),
+        ("b", "S224B", "C224B", 100, 1000),
+    ] {
+        let subject_pattern = format!("s224{prefix}.>");
+        event.insert(
+            format!("{prefix}_create"),
+            s222_stream_request(
+                &client,
+                &format!("$JS.API.STREAM.CREATE.{stream_name}"),
+                &format!(
+                    r#"{{"name":"{stream_name}","subjects":["{subject_pattern}"],"storage":"memory","max_msg_size":{initial_size}}}"#
+                ),
+            )
+            .await,
+        );
+        let stream = jetstream
+            .get_stream(stream_name)
+            .await
+            .expect("official async-nats S224 get stream");
+        stream
+            .create_consumer(async_nats::jetstream::consumer::push::Config {
+                durable_name: Some(consumer_name.to_owned()),
+                deliver_subject: format!("s224deliver{prefix}"),
+                ack_policy: async_nats::jetstream::consumer::AckPolicy::Explicit,
+                filter_subject: subject_pattern.clone(),
+                rate_limit: 8,
+                pause_until: Some(time::OffsetDateTime::now_utc() + time::Duration::seconds(60)),
+                ..Default::default()
+            })
+            .await
+            .expect("official async-nats S224 create rate-limited push consumer");
+        event.insert(format!("{prefix}_consumer_created"), Value::Bool(true));
+        for index in 1..=6 {
+            event.insert(
+                format!("{prefix}_publish_{index}"),
+                js_publish_outcome(&jetstream, &format!("s224{prefix}.m{index}"), None, b"x").await,
+            );
+        }
+        event.insert(
+            format!("{prefix}_update_max_msg_size"),
+            s222_stream_request(
+                &client,
+                &format!("$JS.API.STREAM.UPDATE.{stream_name}"),
+                &format!(
+                    r#"{{"name":"{stream_name}","subjects":["{subject_pattern}"],"storage":"memory","max_msg_size":{updated_size}}}"#
+                ),
+            )
+            .await,
+        );
+        let mut subscriber = client
+            .subscribe(format!("s224deliver{prefix}"))
+            .await
+            .expect("official async-nats S224 subscribe deliver subject");
+        client
+            .flush()
+            .await
+            .expect("official async-nats S224 subscribe flush");
+        stream
+            .resume_consumer(consumer_name)
+            .await
+            .expect("official async-nats S224 resume consumer");
+        event.insert(
+            format!("{prefix}_fetch_count"),
+            serde_json::json!(s224_delivery_count(&mut subscriber, Duration::from_secs(2)).await),
+        );
+    }
+
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_update_max_msg_size_rate_burst_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!(
+            "js-stream-max-msg-size-rate-{}",
+            std::process::id()
+        ));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S224 stream max msg size rate server");
+    let candidate_events = s224_max_msg_size_rate_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S224 event count");
+    for prefix in ["a", "b"] {
+        assert!(
+            candidate_events[0][format!("{prefix}_create")]["error_code"].is_null(),
+            "candidate S224 {prefix} create should succeed: {}",
+            candidate_events[0][format!("{prefix}_create")]
+        );
+        assert!(
+            candidate_events[0][format!("{prefix}_update_max_msg_size")]["error_code"].is_null(),
+            "candidate S224 {prefix} update should succeed: {}",
+            candidate_events[0][format!("{prefix}_update_max_msg_size")]
+        );
+    }
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S224");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s224_max_msg_size_rate_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S224 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate STREAM.UPDATE max_msg_size rate burst differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S224 reference diff");
+    }
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({

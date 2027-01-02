@@ -1,0 +1,19 @@
+native Windows; no WSL/Kiri
+date: 2027-01-02 Asia/Shanghai
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
+official reference: nats-server v2.15.4 Windows exe SHA256 11285f3f7fb87ea91593cee2b03c047b6ac44da1605d4abcb076f30c380eec29
+candidate: nats-rs v0.587.0 (protocol target 2.15.4)
+official async-nats client: 0.53.0
+clean runtime TEMP/TMP: F:\DSH-code\.tmp\native-s240-runtime
+test command: NATS_RS_REFERENCE_BIN=... NATS_RS_CANDIDATE_BIN=F:\DSH-code\nats-rs\target\debug\nats-rs.exe cargo test --all-targets --locked -- --test-threads=2
+Rust total: 633 passed / 0 failed (lib80 auth6 core15 governance8 jetstream20 monitoring17 nkey5 ref288 tls3 websocket191 main0)
+reference differential: 467 passed / 0 failed, 1113 normalized events (official async-nats 464 + raw3)
+v0.587.0 scope: S224 STREAM.UPDATE max_msg_size refresh of rate-limited consumer burst while preserving tokens.
+S224 upstream basis: when cfg.MaxMsgSize differs from ocfg.MaxMsgSize, updateWithAdvisory iterates every consumer and calls o.setRateLimit(o.cfg.RateLimit). For rate_limit_bps > 0, setRateLimit recomputes burst from the stream MaxMsgSize, falling back to account mpay or server MaxPayload and then MAX_PAYLOAD_SIZE. An existing limiter is updated in place with SetLimitAt and SetBurstAt, preserving current tokens rather than refilling to the new burst; only a new limiter starts at the burst. The candidate set rate_burst only at consumer creation or when the consumer rate_limit_bps changed, so STREAM.UPDATE max_msg_size did not tighten or widen the existing consumer bucket.
+S224 implementation: before committing UPDATE, compare the old and new max_msg_size and compute new_rate_burst from the final config (max_msg_size > 0, otherwise 1048576). After acquiring the mutable stream, iterate consumers and process only rate_limit_bps > 0. If rate_tokens is uninitialized, first set tokens to the old rate_burst and refresh rate_last_refill, then set rate_burst to new_rate_burst while preserving existing tokens and rate_bps. Existing limiter updates keep current tokens; the next delivery clamps to the new burst. Consumers without a rate limit are skipped. S222/S223 retention cleanup and other UPDATE validation paths remain unchanged.
+S224 test: official async-nats differential stream_update_max_msg_size_rate_burst_matches_reference_nats_server, one normalized event with 20 keys. S224A starts with max_msg_size 1000, a paused durable push consumer with deliver_subject s224delivera, filter s224a.>, rate_limit 8 bps and pause_until 60 seconds in the future. Publish six messages, UPDATE max_msg_size to 100, subscribe the deliver subject and resume the consumer; the reference permits only one immediate delivery within a two-second window while the pre-fix candidate permitted six. S224B starts with max_msg_size 100, the same paused push consumer shape and six messages, then UPDATE max_msg_size to 1000; tokens are preserved, so both sides still permit only one immediate delivery. The test records creates, consumer-created booleans, six publish ACKs, update responses and the two-second delivery counts.
+S224 sensitivity: before the fix 1 event key differs: a_fetch_count (reference 1, candidate 6). b_fetch_count already matched at 1 because raising burst preserves tokens. Rerunning against the v0.586.0 HEAD source reproduces the same single difference. Restored source passes S224, all 70 stream_ websocket tests (including S155-S170 and S201-S223) and clippy.
+local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.587.0 size 4776448 bytes
+scenario documents: 224 scenarios / 1120 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
+hosted CI: pending

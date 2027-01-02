@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本；每个版本的“上游目标”单独记录，不与 Rust 产物版本混用。
 
+## [0.587.0] - 2027-01-02
+
+- **JetStream STREAM.UPDATE max_msg_size 与限速消费者 burst（S224）**：上游 `updateWithAdvisory` 在 `cfg.MaxMsgSize != ocfg.MaxMsgSize` 时遍历全部消费者并调用 `o.setRateLimit(o.cfg.RateLimit)`。`setRateLimit` 对 `rate_limit_bps > 0` 以 stream `MaxMsgSize` 重算 burst（否则账户 mpay/MaxPayload，仍无效则 MAX_PAYLOAD_SIZE），已有 limiter 原地更新 limit/burst 并保留当前 tokens，不重新灌满。候选此前只在消费者创建或其 `rate_limit_bps` 变更时设置 `rate_burst`，STREAM.UPDATE 改 `max_msg_size` 不刷新限速消费者 burst，收紧后仍按旧大 burst 立即投递。修复：UPDATE 提交前比较旧/新 `max_msg_size` 并计算 `new_rate_burst`（`max_msg_size>0` 否则 1MiB）；取得可变 stream 后遍历消费者，仅处理 `config.rate_limit_bps>0`；`rate_tokens` 未初始化时先设为旧 `rate_burst` 并刷新 `rate_last_refill`，再写入 `rate_burst=new_rate_burst`，保留已有 tokens/rate_bps。
+- **验证**：新增 websocket 官方差分 `stream_update_max_msg_size_rate_burst_matches_reference_nats_server`（S224，1 normalized event，20 个事件键）：A 初始 max_msg_size=1000 的暂停 push 限速消费者（8bps）发布 6 条后 UPDATE 降到 100，resume 后 2 秒窗口参考仅 1 条（候选旧 burst 为 6 条）；B 初始 100 升到 1000 保留旧 tokens，仍 1 条。修复前 1 个事件差异（`a_fetch_count`），用 v0.586.0 源码重跑重现同样 1 个差异；70 项 `stream_`（含 S155–S170、S201–S223）与 clippy 通过。
+- **计数与构建**：Rust **633 passed / 0 failed**；参考差分 **467 passed / 0 failed，1113 normalized events**（official async-nats 464 + raw3）；224 场景 / 1120 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.587.0`（4,776,448 字节）；证据 `artifacts/verification/v0.587.0/native-windows/`。
+- **边界**：仅单机、单账户 `$G`、memory stream 配置/发布/暂停 push 消费者 API、默认 strict；仅验证 STREAM.UPDATE max_msg_size 对暂停 durable push 限速消费者的 burst 刷新与 tokens 保留；未覆盖 rate_limit=0、多消费者、pull 限速（上游禁止）、消费者自身 rate_limit 更新、长期补充速率、账户 mpay/MaxPayload 回退、file store、集群/重启、typed async-nats 完整路径与其余 JetStream/P0/Connz/TLS/JWT/operator 缺口；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
+
 ## [0.586.0] - 2027-01-02
 
 - **JetStream STREAM.UPDATE 切到 interest 后的消费者 ACK floor 清理（S223）**：上游 `updateWithAdvisory` 在 retention 从非 interest 切到 `interest` 且存在消费者时，不执行 S222 的无消费者 `Compact`，而是对每个 consumer 更新 retention 后调用 `checkStateForInterestStream(&ss)`。该方法按 consumer ack floor、delivered/pending 状态与 filters 同步兴趣状态；interest retention 下 ack floor 内匹配 filter 的消息会通过 `mset.ackMsg` 按兴趣语义移除，pending/未 ACK 消息不删除。候选此前只在后续 ACK 路径调用 `js_remove_interest_message_if_acked`，切换时已 ACK 历史消息仍保留。修复：把原 interest 清理逻辑抽取为 `js_prune_interest_messages(stream)`——对每个匹配 subject 的消费者要求 `ack_floor_stream_seq >= seq` 或（`delivered_stream_seq >= seq` 且 pending 不含 seq）全部满足才移除，随后重算 first_seq/first_ts；原 ACK 路径仍调用该 helper；UPDATE 在 S222 的 `compact_interest_messages` 分支之后，若未执行无消费者 Compact 且 `retention_changed_to_interest` 为真，调用该 helper。

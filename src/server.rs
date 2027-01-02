@@ -15455,6 +15455,18 @@ fn handle_js_api(
                 .js_streams
                 .get(name)
                 .is_some_and(|stream| stream.consumers.is_empty() && !stream.messages.is_empty());
+        let max_msg_size_changed = state
+            .js_streams
+            .get(name)
+            .and_then(|stream| stream.config.get("max_msg_size"))
+            .and_then(Value::as_i64)
+            != config.get("max_msg_size").and_then(Value::as_i64);
+        let new_rate_burst = config
+            .get("max_msg_size")
+            .and_then(Value::as_i64)
+            .filter(|size| *size > 0)
+            .map(|size| size as f64)
+            .unwrap_or(1_048_576.0);
         let Some(stream) = state.js_streams.get_mut(name) else {
             unreachable!("stream remains present while update is validated");
         };
@@ -15464,6 +15476,24 @@ fn handle_js_api(
             stream.first_ts = None;
         } else if retention_changed_to_interest {
             js_prune_interest_messages(stream);
+        }
+        if max_msg_size_changed {
+            let now = tokio::time::Instant::now();
+            for consumer in stream.consumers.values_mut() {
+                let rate_limit = consumer
+                    .config
+                    .get("rate_limit_bps")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                if rate_limit == 0 {
+                    continue;
+                }
+                if consumer.rate_tokens.is_none() {
+                    consumer.rate_tokens = Some(consumer.rate_burst);
+                    consumer.rate_last_refill = now;
+                }
+                consumer.rate_burst = new_rate_burst;
+            }
         }
         if let Some(subjects) = config.get("subjects").and_then(Value::as_array) {
             stream.subjects = subjects

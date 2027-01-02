@@ -3,6 +3,10 @@
 验证日期：2027-01-02（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.587.0（JetStream STREAM.UPDATE max_msg_size 与限速消费者 burst，S224）
+
+- 新增 websocket 官方差分 `stream_update_max_msg_size_rate_burst_matches_reference_nats_server`（S224，1 normalized event，20 个事件键）：A（S224A）创建 max_msg_size=1000，暂停 push 限速消费者 C224A（deliver_subject=s224delivera、filter s224a.>、rate_limit=8bps、pause_until 未来 60s），发布 6 条后 UPDATE 为 max_msg_size=100，订阅并 resume，2 秒窗口参考仅 1 条（候选旧 burst 6 条）；B（S224B）初始 100 升到 1000，保留旧 tokens，窗口仍 1 条。修复前 1 个差异（a_fetch_count），用 v0.586.0 源码重跑重现同样 1 个差异；70 项 `stream_`（含 S155–S170、S201–S223）通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.587.0`（4,776,448 字节）；证据目录含 all-rust-tests（633 passed）、fmt、clippy、release-build、native-environment。
 ## v0.586.0（JetStream STREAM.UPDATE 切到 interest 后的消费者 ACK floor 清理，S223）
 
 - 新增 websocket 官方差分 `stream_update_interest_ack_floor_matches_reference_nats_server`（S223，1 normalized event，26 个事件键）：A（S223A limits + durable pull C223A）发布 seq1/2/3，fetch 并 ACK seq1 后 UPDATE 为 interest，响应与 INFO 显示 messages=2、first_seq=2、last_seq=3；B（limits + C223B，无 ACK）切换后保持 messages=3、first_seq=1；C（limits + C223C，fetch seq1 未 ACK/pending）切换后保持 messages=3、first_seq=1。修复前 2 个差异（a_update_interest、a_info_after），用 v0.585.0 源码重跑重现同样 2 个差异；69 项 `stream_`（含 S155–S170、S201–S222）通过。
