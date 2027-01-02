@@ -127,6 +127,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.590.0。
 - **覆盖**：6 个事件键；origin 3 条消息后创建 memory mirror，轮询至 messages=3，比较 state（messages/first_seq/last_seq/bytes）、mirror 顶层对象与 seq1..3 的 subject、base64 data、hdrs（含 X-Keep）。
 - **未覆盖**：见上方边界；不宣称实时 mirror 复制、source 复制、内部 mirror consumer 可见性、file/集群/重启、opt_start/filter/transform/limits 行为已差分。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.590.0 原生 Windows `main` run 53260880384、标签 `v0.590.0` run 53260886858 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：mirror 初始追赶与参考一致；修复前 2 个事件键差异，回退 v0.589.0 源码可重现；该增量不代表完整 mirror 运行期或完整 nats-server v2.15.4 1:1/1.0。
