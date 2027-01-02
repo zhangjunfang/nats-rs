@@ -152,6 +152,6 @@ sequenceDiagram
 - **验证目标**：官方 async-nats 0.53.0；参考 nats-server v2.15.4 Windows exe；候选 nats-rs v0.583.0。
 - **覆盖**：34 个事件键；10 类 source 语义错误各带拒绝后 INFO；合法 source UPDATE 控制。
 - **未覆盖**：见上方边界；不宣称 UPDATE 期 mirror 分支、跨账户/cluster、运行期 sourcing/transform 或 source consumer 实际运行、external 前缀、file 持久化、typed async-nats 完整路径已覆盖。
-- **托管CI核验**：待补（提交后回填 run ID）。
+- **托管CI核验**：v0.583.0 原生 Windows `main` run 53221510906、标签 `v0.583.0` run 53221519987 均 completed successfully（未使用 WSL/Kiri）。
 
 - **结论**：UPDATE 的 sources 语义校验现与 CREATE 一致，语义错误在提交前返回并保持旧配置；修复前 20 个差异，回退 v0.582.0 源码可重现；该增量不代表完整 nats-server v2.15.4 1:1 或 1.0。

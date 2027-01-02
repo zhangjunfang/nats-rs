@@ -16,4 +16,4 @@ S220 test: official async-nats differential stream_update_source_semantics_match
 S220 sensitivity: before the fix 20 event keys differ: the ten a_update_* through j_update_* probes and their ten a_info_after_rejected through j_info_after_rejected checks. The valid_update and valid_info controls already matched. Rerunning against the v0.582.0 HEAD source reproduces the same 20 differences. Restored source passes S220, all 66 stream_ websocket tests (including S155-S170 and S201-S219) and clippy.
 local checks: cargo fmt --all --check passed; cargo clippy --all-targets --locked -- -D warnings passed; cargo build --release --locked passed; release binary nats-rs 0.583.0 size 4773888 bytes
 scenario documents: 220 scenarios / 1100 Mermaid diagrams (each 5 diagrams, 2 sequenceDiagram).
-hosted CI: pending
+hosted CI: main run 53221510906 and tag v0.583.0 run 53221519987 both success; native Windows runner, no WSL/Kiri

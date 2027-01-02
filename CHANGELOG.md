@@ -9,6 +9,7 @@
 - **计数与构建**：Rust **629 passed / 0 failed**；参考差分 **463 passed / 0 failed，1109 normalized events**（official async-nats 460 + raw3）；220 场景 / 1100 图；原生 Windows（无 WSL/Kiri）fmt/clippy/release 通过，release 二进制 `nats-rs 0.583.0`（4,773,888 字节）；证据 `artifacts/verification/v0.583.0/native-windows/`。
 - **边界**：仅单机、单账户 `$G`、memory stream 配置 API、默认 strict；仅验证 UPDATE source 分支语义；UPDATE 期 mirror 分支、跨账户/cluster、运行期 sourcing/transform、source consumer 实际创建/运行、external 前缀、file/cluster/leaf/gateway、typed async-nats 完整路径未覆盖；无消息发布/复制/交付、重启恢复；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**。
 
+- **托管CI核验**：v0.583.0 原生 Windows `main` run 53221510906、标签 `v0.583.0` run 53221519987 均 completed successfully（未使用 WSL/Kiri）；托管 runner 通过 S220 与全部 629 项测试。
 ## [0.582.0] - 2027-01-02
 
 - **JetStream STREAM.UPDATE subjects 与已有流重叠校验（S219）**：上游 `updateWithAdvisory` 在 `configUpdateCheck` 与变更后的 consumer limits 检查之后、应用配置之前执行 `jsa.subjectsOverlap(cfg.Subjects, mset)`：遍历同账户其他流（排除当前流自身），对 subjects 两两执行 `SubjectsCollide`，任一重叠返回 400/10065 `subjects overlap with an existing stream`；通过移除 mirror 提升为普通流时同样检查。候选此前只在 STREAM.CREATE handler 检查已有流 subjects 重叠，UPDATE 路径未检查，可把当前流 subjects 改为与另一流重叠，或移除 mirror 提升时设置重叠 subjects并成功写入。修复：新增 `js_stream_subjects_overlap_existing(subjects, streams, exclude)` helper；CREATE 调 `exclude=None` 保持既有 10065；UPDATE 在 S218 共享跨流校验通过、取得可变 stream 前，用最终 config 的 subjects 调 helper 并 `exclude=Some(name)`，重叠返回 `stream_update_response` 400/10065 原文案且不提交；通过后写入 subjects/config。S218 跨流校验、S217 `mirror_direct` 归一化及其他 UPDATE 默认化/不可变检查不变。

@@ -7,6 +7,7 @@
 
 - 新增 websocket 官方差分 `stream_update_source_semantics_matches_reference_nats_server`（S220，1 normalized event，34 个事件键）：S220REF 与 S220A–S220J 创建后，10 个独立 UPDATE 分别触发 bad name → 10141、重复 source → 10140、filter+transform → 10144、非法 filter → 10145、transform 非法 src → 10145、非法 dest → 10146、transform 重叠 → 10147、consumer bad name → 10215、重复 consumer C220 → 10216、sources+allow_msg_schedules → 10187；每个 UPDATE 后 INFO 保持旧配置；合法 S220VALID source UPDATE 成功。修复前 20 个差异（10 个 UPDATE 与 10 个 INFO），用 v0.582.0 源码重跑重现同样 20 个差异；66 项 `stream_`（含 S155–S170、S201–S219）通过。
 - 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.583.0`（4,773,888 字节）；证据目录含 all-rust-tests（629 passed）、fmt、clippy、release-build、native-environment。
+- 托管CI核验：`main` run 53221510906、标签 `v0.583.0` run 53221519987 均 completed successfully（原生 Windows runner，未使用 WSL/Kiri）。
 ## v0.582.0（JetStream STREAM.UPDATE subjects 与已有流重叠校验，S219）
 
 - 新增 websocket 官方差分 `stream_update_subject_overlap_matches_reference_nats_server`（S219，1 normalized event，17 个事件键）：S219A（`s219a.>`）与 S219B（`s219b.>`）创建后，UPDATE B 为 `["s219a.>"]` → 400/10065，INFO B 保持 `s219b.>`、INFO A 不变；UPDATE B 为 `["s219b.>","s219a.x"]` → 400/10065，INFO B 不变；UPDATE B 为自身当前 `["s219b.>"]` 成功；S219M mirror S219O 移除 mirror 并设置 `["s219a.>"]` → 400/10065，INFO M 保持 mirror；设置 `["s219m.>"]` 合法提升成功。修复前 6 个差异（3 个 UPDATE 与 3 个 INFO：b_info_after_exact、b_info_after_subset、b_update_overlap_exact、b_update_overlap_subset、mirror_info_after_rejected、mirror_promote_overlap），用 v0.581.0 源码重跑重现同样 6 个差异；65 项 `stream_`（含 S155–S170、S201–S218）通过。
