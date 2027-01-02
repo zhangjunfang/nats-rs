@@ -1,7 +1,7 @@
 # 业务场景追踪矩阵
 
 基线：`nats-server v2.15.4`，提交
-`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.587.0`。
+`0045630c9d65e23d6173642b071d4c5d78d0de87`。Rust 版本：`nats-rs 0.588.0`。
 
 “差分”指 [tests/differential/core_protocol.py](../tests/differential/core_protocol.py) 将
 相同客户端脚本依次发给官方 Linux amd64 v2.15.4 二进制和 Rust 二进制，按序比较归一化后的
@@ -1051,6 +1051,14 @@ max_msgs（old/new）、max_msg_size、Nats-Msg-Id 去重与 state，共 22 个�
 
 
 
+### S225
+
+- 上游：consumer.setRateLimit burst 顺序为 stream MaxMsgSize>0 → 账户 mpay>0 → 服务器 MaxPayload → MAX_PAYLOAD_SIZE；候选消费者创建、rate_limit 更新与 STREAM.UPDATE max_msg_size 刷新三处都硬编码 1MiB 回退，忽略 max_payload。
+- Rust：新增 js_consumer_rate_burst(max_msg_size, max_payload)（>0 优先、否则 max_payload>0、否则 1,048,576），统一替换消费者创建 initial_rate_burst、更新 current_rate_burst 与 STREAM.UPDATE new_rate_burst 三处计算并传入 shared.config.max_payload。
+- 图与说明：[S225-jetstream-rate-burst-max-payload-fallback.md](scenarios/S225-jetstream-rate-burst-max-payload-fallback.md)（业务/逻辑/数据/nats-server 时序/nats-rs 时序五图、对应表、边界）。
+- 验证：1 event 与官方一致（10 个事件键：max_payload=512；A 省略 max_msg_size 回退 512 后 2 秒窗口 9 条；B 显式 max_msg_size=1000 优先 10 条）；修复前 1 个差异（a_fetch_count），用 v0.587.0 源码重跑重现同样 1 个差异；71 项 stream_（含 S155–S170、S201–S224）与 clippy 通过；lib 80、WebSocket 191→192、总 634、ref 468/1114（official 465 + raw3）、225 场景/1125 图。
+- 本机构建：fmt/clippy/release 构建通过，release 二进制 `nats-rs 0.588.0`（4,776,448 字节）；证据 `artifacts/verification/v0.588.0/native-windows/`。
+- 明确差异：仅单机/单账户 `$G`/memory 配置/发布/暂停 push 消费者 API/默认 strict；账户 mpay、MaxPayload<=0 兜底、rate_limit=0、多消费者、消费者创建/更新回退独立差分、file、集群/重启、typed async-nats/leaf/gateway 未覆盖；其余 JetStream 与 P0/Connz/TLS/JWT/operator 缺口未完成；`/varz.cpu` 仍 0；**不是完整 nats-server v2.15.4 1:1，1.0 未达到**；多语言矩阵、集中重构、性能 A/B 后置门禁不启动。
 ### S224
 
 - 上游：updateWithAdvisory 在 cfg.MaxMsgSize != ocfg.MaxMsgSize 时遍历消费者调用 setRateLimit；rate_limit_bps>0 时重算 burst（stream MaxMsgSize 或账户 mpay/MaxPayload 回退），已有 limiter 原地 SetLimitAt/SetBurstAt 保留当前 tokens，不重新灌满。候选此前只在消费者创建或 rate_limit 更新时设置 burst。
@@ -4024,4 +4032,4 @@ gateway、leafnode、MQTT、WebSocket、高级 TLS 配置、nkey/JWT/operator/ac
 - **S76 图表补充（v0.441.0 no_fast_producer_stall）**：新增 [S76 no_fast_producer_stall](scenarios/S76-no-fast-producer-stall.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 75→76、图 375→380；真实新增 websocket 集成 1、lib 单测 1。
 - **S77 图表补充（v0.442.0 Stale Connection 统计）**：新增 [S77 Stale Connection 统计](scenarios/S77-stale-connection-stats.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 76→77、图 380→385；真实新增 websocket 集成 1。
 - **S78 图表补充（v0.443.0 默认等待模式的队列组 stall）**：新增 [S78 默认等待模式的队列组 stall 规划](scenarios/S78-queue-group-stall-planning.md)，含业务/逻辑/数据/参考时序/候选时序五图、对应表与边界；文档场景 77→78、图 385→390；真实新增 websocket 集成 1。
-- **当前验证基线**：`nats-rs 0.587.0`；Rust 总 **633 passed / 0 failed**；参考差分 **467 passed / 0 failed，1113 normalized events**（raw3 + official async-nats 464，S40–S325、S47–S224）；224 场景 / 1120 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。托管CI `main` run 53246185213 与标签 `v0.587.0` run 53246190199 均成功（原生 Windows runner，无 WSL/Kiri）；
+- **当前验证基线**：`nats-rs 0.588.0`；Rust 总 **634 passed / 0 failed**；参考差分 **468 passed / 0 failed，1114 normalized events**（raw3 + official async-nats 465，S40–S325、S47–S225）；225 场景 / 1125 图。仅当前实体机原生Windows与官方Windows exe，CI windows-latest；不运行WSL/Kiri。

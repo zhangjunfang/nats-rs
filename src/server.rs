@@ -10393,6 +10393,16 @@ fn js_reserved_deliver_subject(subject: &str) -> bool {
     }
 }
 
+fn js_consumer_rate_burst(max_msg_size: i64, max_payload: usize) -> f64 {
+    if max_msg_size > 0 {
+        max_msg_size as f64
+    } else if max_payload > 0 {
+        max_payload as f64
+    } else {
+        1_048_576.0
+    }
+}
+
 fn js_apply_consumer_update(
     consumer: &mut JsConsumer,
     new_config: &Value,
@@ -15461,12 +15471,13 @@ fn handle_js_api(
             .and_then(|stream| stream.config.get("max_msg_size"))
             .and_then(Value::as_i64)
             != config.get("max_msg_size").and_then(Value::as_i64);
-        let new_rate_burst = config
-            .get("max_msg_size")
-            .and_then(Value::as_i64)
-            .filter(|size| *size > 0)
-            .map(|size| size as f64)
-            .unwrap_or(1_048_576.0);
+        let new_rate_burst = js_consumer_rate_burst(
+            config
+                .get("max_msg_size")
+                .and_then(Value::as_i64)
+                .unwrap_or(-1),
+            shared.config.max_payload,
+        );
         let Some(stream) = state.js_streams.get_mut(name) else {
             unreachable!("stream remains present while update is validated");
         };
@@ -15939,13 +15950,14 @@ fn handle_js_api(
                     }
                 }
                 if let Some(existing) = stream.consumers.get_mut(&consumer_name) {
-                    let current_rate_burst = stream
-                        .config
-                        .get("max_msg_size")
-                        .and_then(Value::as_i64)
-                        .filter(|size| *size > 0)
-                        .map(|size| size as f64)
-                        .unwrap_or(1_048_576.0);
+                    let current_rate_burst = js_consumer_rate_burst(
+                        stream
+                            .config
+                            .get("max_msg_size")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(-1),
+                        shared.config.max_payload,
+                    );
                     let deliver_subject_changed =
                         existing.config.get("deliver_subject") != config.get("deliver_subject");
                     if deliver_subject_changed && previous_deliver_has_interest {
@@ -16191,13 +16203,14 @@ fn handle_js_api(
             Ok(selection) => selection,
             Err(error) => return Some(error),
         };
-        let initial_rate_burst = stream
-            .config
-            .get("max_msg_size")
-            .and_then(Value::as_i64)
-            .filter(|size| *size > 0)
-            .map(|size| size as f64)
-            .unwrap_or(1_048_576.0);
+        let initial_rate_burst = js_consumer_rate_burst(
+            stream
+                .config
+                .get("max_msg_size")
+                .and_then(Value::as_i64)
+                .unwrap_or(-1),
+            shared.config.max_payload,
+        );
         let pause_woken = !js_pause_deadline(&config)
             .is_some_and(|deadline| time::OffsetDateTime::now_utc() < deadline);
         let idle_heartbeat = js_consumer_idle_heartbeat(&config);
