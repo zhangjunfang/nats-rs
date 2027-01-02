@@ -49065,6 +49065,180 @@ async fn stream_mirror_opt_start_transforms_deleted_gaps_match_reference_nats_se
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn s231_active_view(info: &Value) -> Value {
+    let active = info["mirror"]["active"].as_i64();
+    json!({
+        "error_present": info.get("error").is_some(),
+        "state_messages": info["state"]["messages"],
+        "mirror_name": info["mirror"]["name"],
+        "lag": info["mirror"]["lag"],
+        "active_is_integer": active.is_some(),
+        "active_non_negative": active.is_some_and(|active| active >= 0),
+        "active_over_1s": active.is_some_and(|active| active >= 1_000_000_000),
+    })
+}
+
+async fn s231_mirror_active_scenario(tcp_port: u16, _monitor_port: u16) -> Vec<Value> {
+    let client = async_nats::ConnectOptions::new()
+        .name("s231-mirror-active-reset")
+        .connect(format!("nats://127.0.0.1:{tcp_port}"))
+        .await
+        .expect("official async-nats S231 client connects");
+    let jetstream = async_nats::jetstream::new(client.clone());
+    let mut event = serde_json::Map::new();
+
+    event.insert(
+        "origin_create".to_owned(),
+        s229_create_summary(
+            &s226_stream_request(
+                &client,
+                "$JS.API.STREAM.CREATE.S231O",
+                r#"{"name":"S231O","subjects":["s231o.>"],"storage":"memory"}"#,
+            )
+            .await,
+        ),
+    );
+    event.insert(
+        "mirror_create".to_owned(),
+        s229_create_summary(
+            &s226_stream_request(
+                &client,
+                "$JS.API.STREAM.CREATE.S231M",
+                r#"{"name":"S231M","storage":"memory","mirror":{"name":"S231O"}}"#,
+            )
+            .await,
+        ),
+    );
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    let before = s226_wait_info(&client, "S231M", |info| {
+        info["mirror"]["active"].as_i64().is_some()
+    })
+    .await;
+    event.insert("before_state".to_owned(), s231_active_view(&before));
+    event.insert(
+        "publish".to_owned(),
+        js_publish_outcome(&jetstream, "s231o.one", None, b"one").await,
+    );
+    let after = s226_wait_info(&client, "S231M", |info| info["state"]["messages"] == 1).await;
+    event.insert("after_state".to_owned(), s231_active_view(&after));
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let idle = s226_wait_info(&client, "S231M", |info| info["state"]["messages"] == 1).await;
+    event.insert("idle_after_state".to_owned(), s231_active_view(&idle));
+    vec![Value::Object(event)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stream_mirror_active_resets_on_message_matches_reference_nats_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("js-stream-mirror-active-{}", std::process::id()));
+    let candidate_store = root.join("candidate-store");
+    let reference_store = root.join("reference-store");
+    std::fs::create_dir_all(&candidate_store).unwrap();
+    std::fs::create_dir_all(&reference_store).unwrap();
+    let config_template = |tcp_port: u16, monitor_port: u16, store_dir: &Path| {
+        let store_dir = store_dir.to_string_lossy().replace('\\', "/");
+        format!(
+            "host: \"127.0.0.1\"\nport: {tcp_port}\nhttp_port: {monitor_port}\njetstream {{\n  store_dir: \"{store_dir}\"\n}}\n"
+        )
+    };
+
+    let candidate_tcp_port = free_port();
+    let candidate_monitor_port = free_port();
+    let candidate_config_path = root.join("candidate.conf");
+    std::fs::write(
+        &candidate_config_path,
+        config_template(candidate_tcp_port, candidate_monitor_port, &candidate_store),
+    )
+    .unwrap();
+    let mut config = ServerConfig::default();
+    config.load_config_file(&candidate_config_path).unwrap();
+    let candidate = Server::start(config)
+        .await
+        .expect("start candidate S231 mirror active server");
+    let candidate_events = s231_mirror_active_scenario(
+        candidate.addr().port(),
+        candidate.monitor_addr().unwrap().port(),
+    )
+    .await;
+    candidate.shutdown().await;
+
+    assert_eq!(candidate_events.len(), 1, "S231 event count");
+
+    let reference = std::env::var_os("NATS_RS_REFERENCE_BIN");
+    let mut reference_events = Vec::new();
+    let mut reference_servers = Vec::new();
+    if let Some(reference) = reference.as_ref() {
+        let reference_path = PathBuf::from(reference.as_os_str());
+        assert!(
+            reference_path.is_file(),
+            "missing reference binary {reference_path:?}"
+        );
+        let reference_tcp_port = free_port();
+        let reference_monitor_port = free_port();
+        let reference_config_path = root.join("reference.conf");
+        std::fs::write(
+            &reference_config_path,
+            config_template(reference_tcp_port, reference_monitor_port, &reference_store),
+        )
+        .unwrap();
+        let child = Command::new(&reference_path)
+            .arg("-c")
+            .arg(&reference_config_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn reference nats-server for S231");
+        let mut reference_server = ReferenceServer {
+            child,
+            directory: root.clone(),
+        };
+        wait_for_port(reference_tcp_port, Some(&mut reference_server.child)).await;
+        wait_for_port(reference_monitor_port, Some(&mut reference_server.child)).await;
+        let _ = s86_wait_zero_connections(reference_monitor_port).await;
+        reference_events =
+            s231_mirror_active_scenario(reference_tcp_port, reference_monitor_port).await;
+        reference_servers.push(reference_server);
+    }
+    if reference.is_some() {
+        if let (Some(candidate_event), Some(reference_event)) = (
+            candidate_events.first().and_then(Value::as_object),
+            reference_events.first().and_then(Value::as_object),
+        ) {
+            for (key, candidate_value) in candidate_event {
+                let reference_value = reference_event.get(key);
+                if Some(candidate_value) != reference_value {
+                    eprintln!(
+                        "S231 DIFF {key}: reference={}",
+                        reference_value.unwrap_or(&Value::Null)
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            candidate_events, reference_events,
+            "candidate mirror active timing differs from nats-server v2.15.4"
+        );
+    } else {
+        eprintln!("NATS_RS_REFERENCE_BIN is not set; skipping S231 reference diff");
+    }
+    assert_eq!(
+        candidate_events[0]["before_state"]["active_over_1s"], false,
+        "candidate S231 mirror active should be refreshed by idle heartbeats"
+    );
+    assert_eq!(
+        candidate_events[0]["after_state"]["active_over_1s"], false,
+        "candidate S231 mirror active should reset after receiving a message"
+    );
+    assert_eq!(
+        candidate_events[0]["idle_after_state"]["active_over_1s"], false,
+        "candidate S231 mirror active should stay under one second while idle heartbeats run"
+    );
+    drop(reference_servers);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 async fn s185_next_push(subscriber: &mut async_nats::Subscriber, wait: Duration) -> Value {
     match tokio::time::timeout(wait, subscriber.next()).await {
         Ok(Some(message)) => json!({

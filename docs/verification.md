@@ -3,6 +3,10 @@
 验证日期：2027-01-02（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.594.0（JetStream mirror active 的运行期心跳刷新，S231）
+
+- 新增 websocket 官方差分 `stream_mirror_active_resets_on_message_matches_reference_nats_server`（S231，1 normalized event，6 个事件键）：创建 origin S231O（subjects s231o.>、memory）与 mirror S231M；等待 1300ms 读取 mirror INFO 的 before_state；发布 s231o.one 并轮询 mirror messages=1 后读取 after_state；再等待 1200ms 读取 idle_after_state；摘要含 error_present、state_messages、mirror_name、lag、active_is_integer、active_non_negative、active_over_1s（active>=1s）。参考实测 active 约 174ms/0.5ms/216ms，三个时点 active_over_1s 均 false；候选修复前约 1.3s/1.3s+/2.5s 均 true；修复前 3 个事件键差异（before_state、after_state、idle_after_state），用 v0.593.0 源码重跑重现同样 3 个差异；77 项 `stream_`（含 S155–S170、S201–S230）通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.594.0`（4,812,288 字节）；证据目录含 all-rust-tests（640 passed）、fmt、clippy、release-build、native-environment。
 ## v0.593.0（JetStream mirror 的 opt_start、多 transform 与 origin 删除空洞，S230）
 
 - 验证增量，无生产源码改动（v0.592.0 源码直接通过）。新增 websocket 官方差分 `stream_mirror_opt_start_transforms_deleted_gaps_match_reference_nats_server`（S230，1 normalized event，10 个事件键）：创建 origin S230O 并发布 seq1..5（a.one/a.two/b.one/c.one/a.three），删除 seq2 后创建 S230S（opt_start_seq=3）、S230T（s230o.a.*→s230x.a、s230o.b.*→s230x.b）、S230U（opt_start_time=origin seq3 时间），再发布 seq6 b.two；轮询三者 messages=4/last_seq=6，比较 state、顶层 mirror 对象与 MSG.GET seq1..6。最终 S230S 存 seq3/4/5/6、S230T 存 seq1→x.a/seq3→x.b/seq5→x.a/seq6→x.b、S230U 存 seq3/4/5/6；首次探针仅 mirror_creates 因动态 opt_start_time 字符串不同，归一化为非空布尔后零差异；76 项 `stream_`（含 S155–S170、S201–S229）通过。

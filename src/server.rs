@@ -1010,6 +1010,8 @@ impl State {
                     last_seq: saved.last_seq,
                     first_ts: saved.first_ts,
                     last_ts: saved.last_ts,
+                    mirror_last_active: None,
+                    mirror_activity_origin: None,
                     consumers,
                     dedup,
                     last_msg_id,
@@ -1441,6 +1443,13 @@ struct JsStream {
     last_seq: u64,
     first_ts: Option<String>,
     last_ts: Option<String>,
+    /// When the mirror last received a message or completed its consumer
+    /// setup. `None` means the mirror has not been observed active yet.
+    mirror_last_active: Option<tokio::time::Instant>,
+    /// When the mirror's simulated internal consumer was set up. The upstream
+    /// mirror consumer has a one-second idle heartbeat which also refreshes
+    /// `active`, so the heartbeat phase starts here.
+    mirror_activity_origin: Option<tokio::time::Instant>,
     consumers: HashMap<String, JsConsumer>,
     dedup: HashMap<String, (u64, tokio::time::Instant)>,
     last_msg_id: String,
@@ -8699,7 +8708,7 @@ fn js_propagate_mirrors(
                 continue;
             }
             let copied = state.js_streams.get_mut(&target).and_then(|stream| {
-                js_mirror_copy_message(
+                let copied = js_mirror_copy_message(
                     stream,
                     &source,
                     &source_subject,
@@ -8707,7 +8716,9 @@ fn js_propagate_mirrors(
                     &payload,
                     &time,
                     seq,
-                )
+                )?;
+                stream.mirror_last_active = Some(tokio::time::Instant::now());
+                Some(copied)
             });
             if let Some(copied_subject) = copied {
                 visited.push(target.clone());
@@ -8747,7 +8758,18 @@ fn js_stream_source_external(external: &Value) -> Option<Value> {
     }))
 }
 
-fn js_stream_source_status(stream: &JsStream, source: &Value) -> Value {
+fn js_mirror_active_ns(stream: &JsStream) -> i64 {
+    match (stream.mirror_last_active, stream.mirror_activity_origin) {
+        (Some(last_active), Some(origin)) => {
+            let since_last = last_active.elapsed().as_nanos();
+            let heartbeat_phase = origin.elapsed().as_nanos() % 1_000_000_000;
+            i64::try_from(since_last.min(heartbeat_phase)).unwrap_or(i64::MAX)
+        }
+        _ => -1,
+    }
+}
+
+fn js_stream_source_status(stream: &JsStream, source: &Value, mirror: bool) -> Value {
     let mut status = serde_json::Map::new();
     status.insert(
         "name".into(),
@@ -8756,7 +8778,11 @@ fn js_stream_source_status(stream: &JsStream, source: &Value) -> Value {
     status.insert("lag".into(), serde_json::json!(0));
     status.insert(
         "active".into(),
-        serde_json::json!(js_stream_source_active_ns(stream)),
+        serde_json::json!(if mirror {
+            js_mirror_active_ns(stream)
+        } else {
+            js_stream_source_active_ns(stream)
+        }),
     );
     if let Some(filter) = source
         .get("filter_subject")
@@ -8807,7 +8833,7 @@ fn js_stream_info(shared: &ServerShared, stream: &JsStream, include_created: boo
         .get("mirror")
         .filter(|mirror| mirror.is_object())
     {
-        value["mirror"] = js_stream_source_status(stream, mirror);
+        value["mirror"] = js_stream_source_status(stream, mirror, true);
     }
     if let Some(sources) = stream
         .config
@@ -8819,7 +8845,7 @@ fn js_stream_info(shared: &ServerShared, stream: &JsStream, include_created: boo
             sources
                 .iter()
                 .filter(|source| source.is_object())
-                .map(|source| js_stream_source_status(stream, source))
+                .map(|source| js_stream_source_status(stream, source, false))
                 .collect(),
         );
     }
@@ -14719,6 +14745,8 @@ fn handle_js_api(
             last_seq,
             first_ts: None,
             last_ts: None,
+            mirror_last_active: None,
+            mirror_activity_origin: None,
             consumers: HashMap::new(),
             dedup: HashMap::new(),
             last_msg_id: String::new(),
@@ -14735,6 +14763,9 @@ fn handle_js_api(
                 if let Some(origin_name) = mirror.get("name").and_then(Value::as_str) {
                     if let Some(origin) = state.js_streams.get(origin_name) {
                         js_mirror_backfill(&mut stream, origin, &mirror);
+                        let now = tokio::time::Instant::now();
+                        stream.mirror_last_active = Some(now);
+                        stream.mirror_activity_origin = Some(now);
                     }
                 }
             }
