@@ -8401,7 +8401,6 @@ fn js_mirror_backfill(
                 .collect()
         })
         .unwrap_or_default();
-    let mut next_seq = mirror_stream.next_seq;
     for message in origin.messages.values() {
         if opt_start_seq > 0 && message.seq < opt_start_seq {
             continue;
@@ -8423,14 +8422,26 @@ fn js_mirror_backfill(
             }
         }
         let mut subject = message.subject.clone();
-        for (source, destination) in &transforms {
-            if let Some(transformed) = js_transform_subject(source, destination, &message.subject) {
-                subject = transformed;
-                break;
+        if !transforms.is_empty() {
+            let mut matched = false;
+            for (source, destination) in &transforms {
+                if let Some(transformed) =
+                    js_transform_subject(source, destination, &message.subject)
+                {
+                    subject = transformed;
+                    matched = true;
+                    break;
+                }
+            }
+            if !matched {
+                continue;
             }
         }
-        let seq = next_seq;
-        next_seq = next_seq.saturating_add(1);
+        let seq = message.seq;
+        if seq < mirror_stream.next_seq {
+            continue;
+        }
+        mirror_stream.next_seq = seq.saturating_add(1);
         mirror_stream.messages.insert(
             seq,
             JsMessage {
@@ -8446,7 +8457,6 @@ fn js_mirror_backfill(
     if mirror_stream.messages.is_empty() {
         return;
     }
-    mirror_stream.next_seq = next_seq;
     js_trim_stream_limits(mirror_stream);
     if let Some((first_seq, first_message)) = mirror_stream.messages.iter().next() {
         mirror_stream.first_seq = *first_seq;
@@ -8561,6 +8571,7 @@ fn js_mirror_copy_message(
     headers: Option<&[u8]>,
     payload: &[u8],
     time: &str,
+    origin_seq: u64,
 ) -> Option<String> {
     let mirror = stream.config.get("mirror").and_then(Value::as_object)?;
     if mirror.get("external").is_some_and(Value::is_object) {
@@ -8580,21 +8591,31 @@ fn js_mirror_copy_message(
     }
     let mut target_subject = subject.to_owned();
     if let Some(transforms) = mirror.get("subject_transforms").and_then(Value::as_array) {
-        for transform in transforms {
-            let (Some(source), Some(destination)) = (
-                transform.get("src").and_then(Value::as_str),
-                transform.get("dest").and_then(Value::as_str),
-            ) else {
-                continue;
-            };
-            if let Some(transformed) = js_transform_subject(source, destination, subject) {
-                target_subject = transformed;
-                break;
+        if !transforms.is_empty() {
+            let mut matched = false;
+            for transform in transforms {
+                let (Some(source), Some(destination)) = (
+                    transform.get("src").and_then(Value::as_str),
+                    transform.get("dest").and_then(Value::as_str),
+                ) else {
+                    continue;
+                };
+                if let Some(transformed) = js_transform_subject(source, destination, subject) {
+                    target_subject = transformed;
+                    matched = true;
+                    break;
+                }
+            }
+            if !matched {
+                return None;
             }
         }
     }
-    let seq = stream.next_seq;
-    stream.next_seq = stream.next_seq.saturating_add(1);
+    if origin_seq < stream.next_seq {
+        return None;
+    }
+    let seq = origin_seq;
+    stream.next_seq = origin_seq.saturating_add(1);
     stream.messages.insert(
         seq,
         JsMessage {
@@ -8626,6 +8647,7 @@ struct JsMirrorQueueItem {
     headers: Option<Vec<u8>>,
     payload: Vec<u8>,
     time: String,
+    seq: u64,
 }
 
 fn js_propagate_mirrors(
@@ -8635,6 +8657,7 @@ fn js_propagate_mirrors(
     headers: Option<&[u8]>,
     payload: &[u8],
     time: &str,
+    origin_seq: u64,
 ) {
     let mut queue: Vec<JsMirrorQueueItem> = vec![JsMirrorQueueItem {
         source: origin.to_owned(),
@@ -8642,6 +8665,7 @@ fn js_propagate_mirrors(
         headers: headers.map(ToOwned::to_owned),
         payload: payload.to_vec(),
         time: time.to_owned(),
+        seq: origin_seq,
     }];
     let mut processed = 0usize;
     let mut visited: Vec<String> = vec![origin.to_owned()];
@@ -8652,6 +8676,7 @@ fn js_propagate_mirrors(
             headers,
             payload,
             time,
+            seq,
         } = queue[processed].clone();
         processed += 1;
         let targets: Vec<String> = state
@@ -8681,6 +8706,7 @@ fn js_propagate_mirrors(
                     headers.as_deref(),
                     &payload,
                     &time,
+                    seq,
                 )
             });
             if let Some(copied_subject) = copied {
@@ -8693,6 +8719,7 @@ fn js_propagate_mirrors(
                     headers: headers.clone(),
                     payload: payload.clone(),
                     time: time.clone(),
+                    seq,
                 });
             }
         }
@@ -17311,6 +17338,7 @@ impl State {
             headers,
             payload,
             &time,
+            seq,
         );
         Some(outcome)
     }

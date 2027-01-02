@@ -3,6 +3,10 @@
 验证日期：2027-01-02（Asia/Shanghai）。基线：`nats-server v2.15.4`，
 提交 `0045630c9d65e23d6173642b071d4c5d78d0de87`。
 
+## v0.592.0（JetStream mirror 的 filter、subject_transforms、limits 与链式复制，S229）
+
+- 新增 websocket 官方差分 `stream_mirror_filter_transform_limits_and_chain_match_reference_nats_server`（S229，1 normalized event，11 个事件键）：origin S229O 创建 filter mirror S229F（`s229o.f.>`）、transform mirror S229T（`s229o.t.*`→`s229t.out`）、limit mirror S229L（`max_msgs=2`）与普通 mirror S229C1；发布 5 条（f.one/g.one/f.two/t.three/f.three）后创建 mirror S229C2（mirror S229C1）并验证回填 5 条，再发布第 6 条 f.four 验证链式实时复制；最终 F messages=4/first=1/last=6（seq1/3/5/6）、T messages=1/first=4/last=4（仅 seq4 为 s229t.out）、L messages=2/first=5/last=6、C1/C2 各 6 条；比较 creates/publishes/chain_after_five/chain_destination_create/chain_destination_initial/publish_sixth/final_states/filter_messages/transform_messages/limit_messages/chain_messages。修复前 3 个事件键差异（filter_messages、transform_messages、final_states），用 v0.591.0 源码重跑重现同样 3 个差异；75 项 `stream_`（含 S155–S170、S201–S228）通过。
+- 本机构建：fmt/clippy 通过；release 构建通过，二进制 `nats-rs 0.592.0`（4,811,776 字节）；证据目录含 all-rust-tests（638 passed）、fmt、clippy、release-build、native-environment。
 ## v0.591.0（JetStream mirror 后续发布的实时复制，S228）
 
 - 新增 websocket 官方差分 `stream_mirror_live_copy_matches_reference_nats_server`（S228，1 normalized event，6 个事件键）：先创建 origin S228O（subjects s228o.>、memory）与 mirror S228M（mirror S228O、memory），再发布 3 条（s228o.a one、s228o.b two 带 X-Keep:v、s228o.a three）；轮询 origin/mirror INFO 至 messages=3，比较 origin_create/mirror_create/publishes/origin_info/mirror_info/mirror_messages（STREAM.MSG.GET seq1..3 移除 time 后 subject/base64 data/hdrs）；修复前 2 个事件键差异（mirror_info、mirror_messages），用 v0.590.0 源码重跑重现同样 2 个差异；74 项 `stream_`（含 S155–S170、S201–S227）通过。
